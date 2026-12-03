@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roteirizador v22</title>
+<title>Roteirizador v24</title>
 <meta name="theme-color" content="#131921">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -57,7 +57,12 @@ a{color:var(--teal)}
 .row{display:flex;gap:8px;margin-top:12px}.row button{flex:1}.row input{margin:0;flex:2}
 details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summary{font-weight:700;cursor:pointer}
 #bArq{width:100%;margin-top:4px}
-.rt{margin-top:18px}.rh{display:flex;justify-content:space-between;font-size:16px;padding-bottom:4px;border-bottom:2px solid var(--ink)}
+#rsm{margin-top:32px}
+#bRes{color:var(--mut);font-size:13px;padding:0}
+#resumo{margin-top:6px;font-size:13px;color:var(--mut)}
+#resumo .h{font-size:13px}
+.rt{margin-top:12px}.rh{display:flex;justify-content:space-between;font-size:13px;padding-bottom:2px;border-bottom:1px solid var(--line)}
+#resumo a,#resumo button.lk{color:var(--mut);font-size:13px;text-decoration:underline}
 #cam{position:fixed;inset:0;z-index:10;background:#000;display:flex;flex-direction:column}
 #cam video{flex:1;min-height:0;width:100%;object-fit:cover}
 .camBar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px;color:#fff}
@@ -74,7 +79,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
   <div class="row" style="margin-top:18px"><button id="bExp">Exportar CSV</button><button id="bZer">Zerar o dia</button></div>
   <div class="st">Os dados valem até as 00:00.</div>
 </section>
-<nav><button id="tOp" class="on">Operar</button><button id="tRe">Resumo</button><button id="tDa">Dados</button></nav>
+<nav><button id="tOp" class="on">Operar</button><button id="tDa">Dados</button></nav>
 
 <main id="op">
   <input type="text" id="cod" placeholder="TBR" autocomplete="off" autocapitalize="characters" inputmode="numeric">
@@ -96,14 +101,15 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
     </div>
     <div id="entre" hidden></div>
   </div>
+  <div id="rsm"><button class="lk" id="bRes">Resumo do dia</button><div id="resumo" hidden></div></div>
 </main>
-
-<main id="re" hidden><div id="resumo"></div></main>
 
 <main id="da" hidden>
   <label>Planilha de rotas do dia (.xls ou .xlsx)</label>
-  <input type="file" id="fRotas" hidden>
+  <input type="file" id="fRotas" hidden accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+  <input type="file" id="fRotas2" hidden>
   <button class="p" id="bArq">Escolher planilha</button>
+  <div style="margin-top:10px"><button class="lk" id="bArq2">Não achou o arquivo? Mostrar todos os tipos</button></div>
   <div class="st" id="stRotas"></div>
 </main>
 
@@ -291,13 +297,14 @@ function registrar(c,r,na,conf){dia.log.unshift({t:Date.now(),c,r,na,conf:!!conf
 // ---------- Câmera (BarcodeDetector, onde existir) ----------
 let camS=null, camT=null;
 async function camAbrir(){
+  try{ localStorage.setItem(LS+'camtry','1'); }catch(e){}
   try{
     const fm=(await BarcodeDetector.getSupportedFormats()).filter(f=>['code_128','code_39','qr_code','data_matrix','itf','ean_13'].includes(f));
     const det=new BarcodeDetector(fm.length?{formats:fm}:undefined);
     camS=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
-    const v=$('camV'); v.srcObject=camS; await v.play(); $('cam').hidden=false;
+    const v=$('camV'); v.srcObject=camS; await v.play(); $('cam').hidden=false; try{localStorage.removeItem(LS+'camtry');}catch(e){}
     camT=setInterval(async()=>{try{for(const b of await det.detect(v)){const c=codigoDe(b.rawValue); if(/^TBR\d{9,15}$/.test(c)){camFechar();proc(b.rawValue);return;}}}catch(e){}},250);
-  }catch(e){camFechar();alert('Não consegui abrir a câmera: '+(e.message||e.name)+'\n(A câmera só funciona em página https.)');}
+  }catch(e){camFechar();try{localStorage.removeItem(LS+'camtry');}catch(x){}alert('Não consegui abrir a câmera: '+(e.message||e.name)+'\n(A câmera só funciona em página https.)');}
 }
 function camFechar(){clearInterval(camT);camT=null;if(camS){camS.getTracks().forEach(t=>t.stop());camS=null;}$('camV').srcObject=null;$('cam').hidden=true;}
 
@@ -333,8 +340,9 @@ function renderResumo(){
   const por={}, nas=Object.entries(dia.naf);
   for(const [c,r] of nas) (por[r]=por[r]||[]).push(Object.assign({c},dia.nap[c]||{}));
   const rotas=Object.keys(por).sort((a,b)=>a.localeCompare(b,'pt',{numeric:true}));
-  if(!rotas.length){$('resumo').innerHTML='<div class="st">Nenhum NA alocado hoje.</div>';return;}
-  $('resumo').innerHTML=`<div class="st">${nas.length} NA em ${rotas.length} ${rotas.length>1?'rotas':'rota'}</div>`+rotas.map(r=>{
+  $('bRes').innerText='Resumo do dia: '+(nas.length?`${nas.length} NA em ${rotas.length} ${rotas.length>1?'rotas':'rota'}`:'nenhum NA')+($('resumo').hidden?' ▸':' ▾');
+  if(!rotas.length){$('resumo').innerHTML='Nenhum NA alocado hoje.';return;}
+  $('resumo').innerHTML=rotas.map(r=>{
     const it=por[r].sort((a,b)=>(a.ps==null)-(b.ps==null)||a.ps-b.ps||a.c.localeCompare(b.c));
     return `<div class="rt"><div class="rh"><b>${esc(r)}</b><span>${it.length} NA</span></div>`+it.map(x=>
       `<div class="h"><span>${x.ps!=null?'Parada '+esc(x.ps):'Sem parada'} · ${esc(x.c)}${x.J?' <span class="mut">(mesmo local)</span>':''}</span><span>`+
@@ -342,7 +350,7 @@ function renderResumo(){
   }).join('');
 }
 function aba(a){
-  for(const [k,id,t] of [['op','op','tOp'],['re','re','tRe'],['da','da','tDa']]){$(id).hidden=a!==k;$(t).className=a===k?'on':'';}
+  for(const [k,id,t] of [['op','op','tOp'],['da','da','tDa']]){$(id).hidden=a!==k;$(t).className=a===k?'on':'';}
   if(a==='op') $('cod').focus();
 }
 const cfgToggle=()=>{$('pcfg').hidden=!$('pcfg').hidden;};
@@ -372,7 +380,7 @@ function ligar(){
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(tmr);leu();}});
   inp.addEventListener('input',()=>{clearTimeout(tmr);tmr=setTimeout(()=>{if(/^\s*(TBR)?\d{9}(\d{3})?\s*$/i.test(inp.value)) leu();},300);});
   ['mEnd','mBai','mCep','mCoo'].forEach(i=>$(i).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();buscarManual();}}));
-  $('bCfg').onclick=cfgToggle; $('tOp').onclick=()=>aba('op'); $('tRe').onclick=()=>aba('re'); $('tDa').onclick=()=>aba('da');
+  $('bCfg').onclick=cfgToggle; $('tOp').onclick=()=>aba('op'); $('tDa').onclick=()=>aba('da');
   $('bAddr').onclick=()=>{addrAbrir($('addr').hidden); if(!$('addr').hidden) $('mEnd').focus();};
   $('bBusca').onclick=buscarManual; $('bOk').onclick=confirmar; $('bUndo').onclick=()=>atual&&desfazer(atual.c);
   $('bAddCid').onclick=addCid; $('bExp').onclick=exportar; $('bZer').onclick=zerar;
@@ -380,10 +388,14 @@ function ligar(){
   $('alts').onclick=e=>{const b=e.target.closest('button[data-r]'); if(b) escolher(b.dataset.r);};
   $('resumo').onclick=e=>{const b=e.target.closest('button[data-u]'); if(b) desfazer(b.dataset.u);};
   $('cidLista').onclick=e=>{const b=e.target.closest('button[data-d]'); if(b) delCid(+b.dataset.d);};
-  $('bArq').onclick=()=>$('fRotas').click();
-  $('fRotas').addEventListener('change',e=>{const f=e.target.files[0]; if(!f) return; $('stRotas').innerText='Lendo '+f.name+'…';
-    impRotas(f).then(ok=>{if(ok) aba('op');}).catch(x=>$('stRotas').innerText='Não consegui ler o arquivo: '+x.message).finally(()=>{e.target.value='';});});
-  if('BarcodeDetector' in window&&navigator.mediaDevices) $('bCam').hidden=false;
+  $('bArq').onclick=()=>$('fRotas').click(); $('bArq2').onclick=()=>$('fRotas2').click();
+  ['fRotas','fRotas2'].forEach(id=>$(id).addEventListener('change',e=>{const f=e.target.files[0]; if(!f) return; $('stRotas').innerText='Lendo '+f.name+'…';
+    impRotas(f).then(ok=>{if(ok) aba('op');}).catch(x=>$('stRotas').innerText='Não consegui ler o arquivo: '+x.message).finally(()=>{e.target.value='';});}));
+  if('BarcodeDetector' in window&&navigator.mediaDevices){
+    $('bCam').hidden=false;
+    try{ if(localStorage.getItem(LS+'camtry')){ $('bCam').innerText='Câmera travou da última vez. Tentar de novo'; localStorage.removeItem(LS+'camtry'); } }catch(e){}
+  }
+  $('bRes').onclick=()=>{$('resumo').hidden=!$('resumo').hidden;renderResumo();};
   $('bCam').onclick=camAbrir; $('bCamX').onclick=camFechar;
 }
 async function boot(){
