@@ -105,11 +105,11 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
 
 <main id="op">
   <div id="addr">
-    <div class="inw"><input type="text" id="mEnd" placeholder="Endereço (rua e número)" autocomplete="off"><button class="mic" id="bMic" hidden aria-label="Falar o endereço" title="Falar o endereço"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12z"/></svg></button></div>
+    <div class="inw"><input type="text" id="mEnd" placeholder="Endereço (rua e número)" autocomplete="off"><button class="mic" data-f="mEnd" hidden aria-label="Falar o endereço" title="Falar o endereço"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12z"/></svg></button></div>
     <div class="st" id="micMsg" hidden></div>
-    <input type="text" id="mBai" placeholder="Bairro" autocomplete="off">
-    <input type="text" id="mCep" placeholder="CEP" inputmode="numeric" autocomplete="off">
-    <input type="text" id="mCoo" placeholder="Coordenadas: -23.50, -47.45" autocomplete="off">
+    <div class="inw"><input type="text" id="mBai" placeholder="Bairro" autocomplete="off"><button class="mic" data-f="mBai" hidden aria-label="Falar o bairro" title="Falar o bairro"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12z"/></svg></button></div>
+    <div class="inw"><input type="text" id="mCep" placeholder="CEP" inputmode="numeric" autocomplete="off"><button class="mic" data-f="mCep" hidden aria-label="Falar o CEP" title="Falar o CEP"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12z"/></svg></button></div>
+    <div class="inw"><input type="text" id="mCoo" placeholder="Coordenadas: -23.50, -47.45" autocomplete="off"><button class="mic" data-f="mCoo" hidden aria-label="Falar as coordenadas" title="Falar as coordenadas"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12z"/></svg></button></div>
     <button class="p" id="bBusca">Buscar rota</button>
     <button class="lk" id="bLimpEnd">Limpar campos</button>
   </div>
@@ -349,23 +349,31 @@ function falaParse(t){
   t=t.replace(/\b(n[úu]mero|n[º°])\s*(?=\d)/gi,' ');
   return {end:t.replace(/\s+/g,' ').replace(/[\s,]+$/,'').trim(),bai:bai.replace(/[\s,.]+$/,''),cep};
 }
-function micToggle(){
+const DIG={zero:0,um:1,uma:1,dois:2,duas:2,três:3,tres:3,quatro:4,cinco:5,seis:6,sete:7,oito:8,nove:9};
+const soDig=t=>String(t).toLowerCase().replace(/[a-zç]+/g,w=>DIG[w]!=null?DIG[w]:' ').replace(/\D/g,'');
+// "menos vinte e três vírgula cinquenta" não dá certo; mas "menos 23 vírgula 50" → "-23,50"
+const coordFala=t=>String(t).toLowerCase().replace(/\bmenos\s*/g,'-').replace(/\b(v[ií]rgula|ponto)\b/g,',').replace(/-\s+/g,'-').replace(/\s*,\s*/g,',').trim();
+const MIC_DICA={mEnd:'diga: rua e número, bairro ___, CEP ___',mBai:'diga o bairro',mCep:'diga os números do CEP',mCoo:'diga as coordenadas (ex.: menos 23 vírgula 50, menos 47 vírgula 45)'};
+function micToggle(btn){
   if(ouvindo){ if(rec) rec.stop(); return; }
-  novoEnd(); limparEnd();
+  const f=btn.dataset.f; novoEnd(); if(f==='mEnd') limparEnd(); else $(f).value='';
   rec=new SR(); rec.lang='pt-BR'; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=1;
   let erro='', texto='';
-  rec.onstart=()=>{ouvindo=true; $('bMic').classList.add('on'); $('bMic').title='Toque para parar'; micMsg('Ouvindo… diga: rua e número, bairro ___, CEP ___');};
+  rec.onstart=()=>{ouvindo=true; btn.classList.add('on'); btn.title='Toque para parar'; micMsg('Ouvindo… '+MIC_DICA[f]);};
   rec.onresult=e=>{
     texto=Array.from(e.results).map(r=>r[0].transcript).join(' ');
-    const f=falaParse(texto); $('mEnd').value=f.end; $('mBai').value=f.bai; $('mCep').value=f.cep;
+    if(f==='mEnd'){const p=falaParse(texto); $('mEnd').value=p.end; $('mBai').value=p.bai; $('mCep').value=p.cep;}
+    else if(f==='mCep') $(f).value=soDig(texto);
+    else if(f==='mCoo') $(f).value=coordFala(texto);
+    else $(f).value=texto.trim().replace(/[\s,.]+$/,'');
   };
   rec.onerror=e=>{erro=e.error||'erro';};
   rec.onend=()=>{
-    ouvindo=false; $('bMic').classList.remove('on'); $('bMic').title='Falar o endereço';
+    ouvindo=false; document.querySelectorAll('button.mic').forEach(b=>{b.classList.remove('on'); b.title='Falar';});
     if(erro){ micMsg({'not-allowed':'Permita o uso do microfone no navegador.','service-not-allowed':'Permita o uso do microfone no navegador.','no-speech':'Não ouvi nada. Toque e fale de novo.','network':'Sem internet: o reconhecimento de voz precisa de conexão.','audio-capture':'Microfone não encontrado.'}[erro]||('Erro no microfone: '+erro)); return; }
     if(!texto.trim()){ micMsg('Não ouvi nada. Toque e fale de novo.'); return; }
     micMsg('Ouvido: “'+texto.trim()+'”');
-    if($('mEnd').value.trim()||$('mCep').value.trim()) buscarManual();   // já busca a rota; o NA só entra quando você confirmar
+    if(f==='mEnd'&&($('mEnd').value.trim()||$('mCep').value.trim())) buscarManual();   // já busca a rota; o NA só entra quando você confirmar
   };
   try{ rec.start(); }catch(x){ micMsg('Não consegui iniciar o microfone.'); }
 }
@@ -552,7 +560,7 @@ function ligar(){
   });
   $('bCfg').onclick=cfgToggle; $('tOp').onclick=()=>aba('op'); $('tDa').onclick=()=>aba('da');
   $('bTbr').onclick=tbrToggle; $('bLimpEnd').onclick=()=>{limparEnd();tIni=null;micMsg('');if(atual&&!atual.ok){atual=null;pintar();}};
-  if(SR){ $('bMic').hidden=false; $('bMic').onclick=micToggle; }
+  if(SR) document.querySelectorAll('button.mic').forEach(b=>{b.hidden=false; b.onclick=()=>micToggle(b);});
   $('bBusca').onclick=buscarManual; $('bOk').onclick=confirmar; $('bUndo').onclick=()=>atual&&desfazer(atual.c);
   $('bAddCid').onclick=addCid; $('bExp').onclick=exportar; $('bLimp').onclick=limparPlan; $('bZer').onclick=zerar;
   $('cfgLeitor').onchange=e=>{cfg.leitor=e.target.checked;cfgSalvar();aplicarTeclado();};
