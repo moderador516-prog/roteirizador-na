@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roteirizador v30</title>
+<title>Roteirizador v34</title>
 <meta name="theme-color" content="#131921">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -34,6 +34,7 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:400;margin:16px 0 
 #addr button{width:100%;margin-top:6px}
 #res{margin-top:14px}
 .okbox{background:var(--grn);color:#fff;border-radius:8px;padding:16px}
+.okp{font-size:30px;font-weight:700;line-height:1.2;margin-top:2px}
 .okr{display:flex;align-items:center;min-height:30px}
 .okbox .na{font-size:22px;font-weight:700}
 .okbox button.lk{color:#fff;text-decoration:underline;margin-left:auto}
@@ -99,7 +100,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
     <button class="p" id="bBusca">Buscar rota</button>
   </div>
   <div id="res" hidden>
-    <div class="okbox" id="okBox" hidden><div class="t" id="okTxt"></div><div class="big" id="okRota"></div><div class="okr"><span class="na" id="okNa"></span><button class="lk" id="bUndo" hidden>Desfazer</button></div></div>
+    <div class="okbox" id="okBox" hidden><div class="t" id="okTxt"></div><div class="big" id="okRota"></div><div class="okp" id="okPs" hidden></div><div class="okr"><span class="na" id="okNa"></span><button class="lk" id="bUndo" hidden>Desfazer</button></div></div>
     <div id="sug" hidden>
       <div class="cod" id="sCod"></div><div class="big" id="sRota"></div>
       <div id="badge"></div><div class="info" id="info"></div>
@@ -119,6 +120,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
   <button class="p" id="bArq">Escolher planilha</button>
   <div style="margin-top:10px"><button class="lk" id="bArq2">Não achou o arquivo? Mostrar todos os tipos</button></div>
   <div class="st" id="stRotas"></div>
+  <button id="bLimp" style="width:100%;margin-top:18px;color:var(--red)" hidden>Limpar dados da planilha</button>
 </main>
 
 <div id="cam" hidden><div class="camW"><video id="camV" playsinline muted></video><div id="camMask"></div></div><div id="camBot"><div class="camZ" id="camZ" hidden><span>Zoom</span><input type="range" id="camZoom"></div><div class="camBar"><span id="camMsg">Encaixe o código de barras na faixa</span><button id="bTorch" hidden>Lanterna</button><button id="bCamX">Fechar</button></div></div></div>
@@ -169,11 +171,17 @@ function insercao(rotas,la,lo,cp5){
   }
   return res;
 }
+// Sem coordenadas: o NA entra depois da última parada da rota com o mesmo CEP (5 dígitos)
+function posCep(R,cp5){
+  const p=(R&&R.p)||[]; let k=-1;
+  for(let i=1;i<p.length;i++) if(p[i][7]===cp5) k=i;
+  return k<0?{}:{k,a:p[k],b:p[k+1],ps:proxParada(p,k),cep:true};
+}
 const votoCep=(rotas,cp5)=>Object.entries(rotas).filter(([n])=>cand(n)).map(([n,R])=>({rota:n,n:R.c[cp5]||0})).filter(x=>x.n).sort((a,b)=>b.n-a.n);
 
 // sheets: [{nome:'nome da aba', rows:[[...],[...]]}] → rotas, índice código→rota, total de pacotes
 function parseRotas(sheets){
-  const rotas={}, pk={}; let np=0;
+  const rotas={}, pk={}, pp={}; let np=0;
   for(const {nome:sn,rows} of sheets){
     const m=String(sn).match(/([A-Za-z]{1,3}\d+)\s*$/); if(!m) continue; const nome=m[1].toUpperCase();
     const hi=rows.findIndex(r=>String(r[0]).trim().toLowerCase()==='stop'); if(hi<0) continue;
@@ -184,17 +192,19 @@ function parseRotas(sheets){
       const la=parseFloat(r[iA]), lo=parseFloat(r[iO]); if(isNaN(la)||isNaN(lo)) continue;
       const x=+la.toFixed(5), y=+lo.toFixed(5), cod=nc(r[iT]), sn_=parseInt(r[0]);
       if(!cod){ if(!dep) dep=[x,y]; continue; }                    // linhas do depósito (início/fim)
-      const q=R.p[R.p.length-1]; if(!q||q[0]!==x||q[1]!==y) R.p.push([x,y,sn_,sn_,curto(r[iD])]); else q[3]=sn_;
+      const cp=String(r[iP]).replace(/\D/g,'').slice(0,5);
+      const q=R.p[R.p.length-1]; if(!q||q[0]!==x||q[1]!==y) R.p.push([x,y,sn_,sn_,curto(r[iD]),null,null,cp]); else q[3]=sn_;
       pk[cod]=nome; if(cod.length>12&&!pk[cod.slice(0,12)]) pk[cod.slice(0,12)]=nome; np++;
-      const cp=String(r[iP]).replace(/\D/g,'').slice(0,5); if(cp) R.c[cp]=(R.c[cp]||0)+1;
+      if(!isNaN(sn_)){ pp[cod]=sn_; if(cod.length>12&&pp[cod.slice(0,12)]==null) pp[cod.slice(0,12)]=sn_; }
+      if(cp) R.c[cp]=(R.c[cp]||0)+1;
     }
     if(dep){R.p.unshift(dep);R.p.push(dep);}                       // caminho: depósito → paradas → depósito
   }
-  return {rotas,pk,np};
+  return {rotas,pk,np,pp};
 }
 // Texto de um ponto da rota ("parada 5 · Rua X" ou "NA TBR…")
 const par=(p,pre)=>{ if(!p||p[4]==null||p[4]==='') return ''; const n=p[pre==='a'?3:2]; return n!=null?`parada ${n} · ${p[4]}`:String(p[4]); };
-const encaixe=(x,rota,la,lo)=>({rota,ps:x.ps,A:par(x.a,'a'),B:par(x.b,'b'),v:(!x.junto&&x.b&&x.b[2]!=null)?x.b[2]+1:null,J:!!x.junto,la:la==null?null:la,lo:lo==null?null:lo});
+const encaixe=(x,rota,la,lo)=>({rota,c:!!x.cep,ps:x.ps,A:par(x.a,'a'),B:par(x.b,'b'),v:(!x.junto&&x.b&&x.b[2]!=null)?x.b[2]+1:null,J:!!x.junto,la:la==null?null:la,lo:lo==null?null:lo});
 //#CORE-END
 
 // =====================================================================
@@ -218,8 +228,8 @@ function sv(k,v){mem[k]=v; idbOp('readwrite',s=>s.put(v,k)).catch(()=>{try{local
 // Estado
 // =====================================================================
 const hoje=()=>{const d=new Date();return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;};
-const novoDia=()=>({v:VER,data:hoje(),rotas:{},pk:{},np:0,naf:{},nap:{},log:[]});
-const migra=d=>{if(!d||typeof d!=='object')return null;d.rotas=d.rotas||{};d.pk=d.pk||{};d.naf=d.naf||{};d.nap=d.nap||{};d.log=d.log||[];d.np=d.np||0;d.v=VER;return d;};
+const novoDia=()=>({v:VER,data:hoje(),rotas:{},pk:{},pp:{},np:0,naf:{},nap:{},log:[]});
+const migra=d=>{if(!d||typeof d!=='object')return null;d.rotas=d.rotas||{};d.pk=d.pk||{};d.pp=d.pp||{};d.naf=d.naf||{};d.nap=d.nap||{};d.log=d.log||[];d.np=d.np||0;d.v=VER;return d;};
 let dia=null, cfg={cids:['Sorocaba, SP','Votorantim, SP'],leitor:false}, geo={}, atual=null, ult={c:'',t:0};
 function chk(){ if(!dia||dia.data!==hoje()){dia=novoDia();atual=null;salvar();pintar();} render(); }
 const salvar=()=>sv('dia',dia);
@@ -229,9 +239,9 @@ const cfgSalvar=()=>sv('cfg',cfg);
 async function impRotas(f){
   chk(); if(typeof XLSX==='undefined') throw new Error('biblioteca de planilhas não carregada (sem internet?)');
   const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
-  const {rotas,pk,np}=parseRotas(wb.SheetNames.map(n=>({nome:n,rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''})})));
+  const {rotas,pk,np,pp}=parseRotas(wb.SheetNames.map(n=>({nome:n,rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''})})));
   if(!np){$('stRotas').innerText='Nenhuma rota reconhecida. Confira o formato.';return false;}
-  dia.rotas=rotas; dia.pk=pk; dia.np=np; salvar(); render(); return true;
+  dia.rotas=rotas; dia.pk=pk; dia.pp=pp; dia.np=np; salvar(); render(); return true;
 }
 
 // ---------- Busca de endereço (só quando não há coordenadas) ----------
@@ -255,7 +265,7 @@ async function proc(raw){
   chk(); const c=codigoDe(raw); if(!c) return;
   if(c===ult.c&&Date.now()-ult.t<2500) return; ult={c,t:Date.now()};
   const r=dia.naf[c]||dia.pk[c]||dia.pk[c.slice(0,12)];
-  if(r){const na=!!dia.naf[c]; atual={c,sel:r,na,ok:true,rank:[],enc:na?dia.nap[c]:null}; registrar(c,r,na); bip(880); return pintar();}
+  if(r){const na=!!dia.naf[c], pp=dia.pp||{}, ps=na?null:(pp[c]!=null?pp[c]:pp[c.slice(0,12)]); atual={c,sel:r,na,ok:true,rank:[],enc:na?dia.nap[c]:null,ps:ps==null?null:ps}; registrar(c,r,na); bip(880); return pintar();}
   ['mEnd','mBai','mCep','mCoo'].forEach(i=>$(i).value='');
   atual={c,sem:true,sel:'?',na:true,ok:false,nivel:'sem',badge:'Código fora da planilha',info:'Preencha os dados do endereço.',rank:[]};
   addrAbrir(true); bip(220,.3); pintar(); $('mEnd').focus();
@@ -272,7 +282,7 @@ async function rotear(c,la,lo,cp,addr){
   atual={c,sem:eraSem,sel:'…',na:true,ok:false,nivel:'amb',badge:'Localizando…',info:'',rank:[]}; pintar();
   if(la==null&&(addr||cp.length===8)){const g=await geocodificar(addr||'',cp||''); if(g){la=g[0];lo=g[1];}}
   const cp5=(cp||'').slice(0,5); let rank=la!=null?insercao(dia.rotas,la,lo,cp5):[], modo='gps';
-  if(!rank.length&&cp5.length===5){rank=votoCep(dia.rotas,cp5); modo='cep';}
+  if(!rank.length&&cp5.length===5){rank=votoCep(dia.rotas,cp5).map(r=>Object.assign(r,posCep(dia.rotas[r.rota],cp5))); modo='cep';}
   if(!rank.length){atual={c,sem:eraSem,sel:'?',na:true,ok:false,nivel:'sem',badge:'Sem dados suficientes',info:'Não consegui localizar. Confira os dados e tente de novo.',rank:[]}; bip(220,.3); return pintar();}
   const a=rank[0], b=rank[1]; let nivel,info;
   if(modo==='gps'){nivel=a.dn>2?'baixa':(!b||b.custo>=a.custo*K1+K2)?'alta':'amb'; if(a.tb) nivel='amb';
@@ -287,7 +297,7 @@ function confirmar(){
   const R=dia.rotas[atual.sel], x=(atual.rank||[]).find(r=>r.rota===atual.sel), cp5=(atual.cp||'').slice(0,5);
   const tem=!!(x&&x.ps!=null), E=tem?encaixe(x,atual.sel,atual.la,atual.lo):{rota:atual.sel};
   E.cp5=cp5; E.t=Date.now(); dia.nap[atual.c]=E; atual.enc=tem?E:null;
-  if(atual.la!=null&&x&&x.k!=null) R.p.splice(x.k+1,0,[+atual.la.toFixed(5),+atual.lo.toFixed(5),null,null,'NA '+atual.c,x.ps,!!x.junto]); // a rota passa a "conhecer" esse ponto
+  if(atual.la!=null&&x&&x.k!=null) R.p.splice(x.k+1,0,[+atual.la.toFixed(5),+atual.lo.toFixed(5),null,null,'NA '+atual.c,x.ps,!!x.junto,cp5]); // a rota passa a "conhecer" esse ponto
   if(cp5) R.c[cp5]=(R.c[cp5]||0)+1;
   dia.naf[atual.c]=atual.sel; atual.ok=true; atual.auto=true; registrar(atual.c,atual.sel,true,true); pintar(); idleStart(); if(cfg.leitor) $('cod').focus();
 }
@@ -330,7 +340,7 @@ async function camAbrir(){
     try{ if(cp.focusMode&&cp.focusMode.includes('continuous')) await tr.applyConstraints({advanced:[{focusMode:'continuous'}]}); }catch(e){}
     if(cp.zoom){ const z=cp.zoom, ini=Math.min(Math.max(2,z.min),z.max), r=$('camZoom'); r.min=z.min; r.max=z.max; r.step=z.step||0.1; r.value=ini; $('camZ').hidden=false;
       try{ await tr.applyConstraints({advanced:[{zoom:ini}]}); }catch(e){} } else $('camZ').hidden=true;
-    camLig=false; $('bTorch').innerText='Lanterna'; $('bTorch').hidden=!cp.torch;
+    camLig=false; $('bTorch').innerText='Lanterna'; $('bTorch').hidden=false;   // sempre visível; se não funcionar, o app avisa
     const v=$('camV'); v.srcObject=camS; await v.play(); $('cam').hidden=false; try{localStorage.removeItem(LS+'camtry');}catch(e){}
     if(!camHist) camHist=histPush();
     camN=0; camOcup=false;
@@ -352,9 +362,11 @@ async function camAbrir(){
   }catch(e){camFechar();try{localStorage.removeItem(LS+'camtry');}catch(x){}alert('Não consegui abrir a câmera: '+(e.message||e.name)+'\n(A câmera só funciona em página https.)');}
 }
 async function camLanterna(){
-  const t=camS&&camS.getVideoTracks()[0]; if(!t) return; camLig=!camLig;
-  try{await t.applyConstraints({advanced:[{torch:camLig}]});}catch(e){camLig=!camLig;}
-  $('bTorch').innerText=camLig?'Lanterna ligada':'Lanterna';
+  const t=camS&&camS.getVideoTracks()[0]; if(!t) return;
+  const quer=!camLig; let ok=true;
+  try{ await t.applyConstraints({advanced:[{torch:quer}]}); const st=t.getSettings&&t.getSettings(); if(st&&st.torch===false&&quer) ok=false; }catch(e){ ok=false; }
+  if(ok){ camLig=quer; $('bTorch').innerText=camLig?'Lanterna ligada':'Lanterna'; }
+  else{ camLig=false; $('bTorch').innerText='Lanterna'; camCor('err','Lanterna indisponível neste celular ou navegador'); clearTimeout(camTc); camTc=setTimeout(()=>camCor(),3000); }
 }
 function camFechar(){clearInterval(camT);camT=null;camLig=false;clearTimeout(camTc);camCor();$('bTorch').hidden=true;$('camZ').hidden=true;if(camS){camS.getTracks().forEach(t=>t.stop());camS=null;}$('camV').srcObject=null;$('cam').hidden=true;if(camHist){camHist=false;histVolta();}}
 
@@ -363,7 +375,7 @@ const art=s=>/^parada/.test(s)?'da':'do';
 function pintar(){
   const o=atual; $('res').hidden=!o; if(!o) return;
   $('okBox').hidden=!o.ok; $('sug').hidden=o.ok;
-  if(o.ok){$('okTxt').innerText=`${o.c} alocado em`; $('okRota').innerText=o.sel; $('okNa').innerText=o.na?'NA':''; $('bUndo').hidden=!(o.na&&dia.naf[o.c]);}
+  if(o.ok){$('okTxt').innerText=`${o.c} alocado em`; $('okRota').innerText=o.sel; $('okNa').innerText=o.na?'NA':''; $('okPs').hidden=o.ps==null; $('okPs').innerText=o.ps==null?'':'Parada '+o.ps; $('bUndo').hidden=!(o.na&&dia.naf[o.c]);}
   else{
     $('sCod').innerText=o.c?'Sugestão para '+o.c:'Sugestão'; $('sRota').innerText=o.sel; $('badge').className=o.nivel; $('badge').innerText=o.badge||''; $('info').innerText=o.info||'';
     $('bOk').hidden=!(o.c&&dia.rotas[o.sel]); $('bOk').innerText='Confirmar '+o.sel;
@@ -374,6 +386,7 @@ function pintar(){
   let h=`<div class="pl">Parada sugerida para o NA na ${esc(E.rota)}</div><div class="pn">${esc(E.ps)}</div>`;
   if(E.J) h+=`Mesmo local ${art(E.A)} ${esc(E.A)}`;
   else{ if(E.A) h+=`Depois ${art(E.A)} ${esc(E.A)}`; if(E.B) h+=`<br>Antes ${art(E.B)} ${esc(E.B)}`+(E.v?` <span class="pv">(vira a ${E.v})</span>`:''); }
+  if(E.c) h+=`<div class="pv">Estimada pelo CEP (sem coordenadas)</div>`;
   if(E.la!=null) h+=`<div class="mp"><a href="${urlMapa(E.la,E.lo)}" target="_blank" rel="noopener">Ver no mapa ↗</a></div>`;
   $('entre').innerHTML=h;
 }
@@ -394,7 +407,7 @@ function dataExt(){const d=new Date();return `${String(d.getDate()).padStart(2,'
 const hhmm=t=>new Date(t).toTimeString().slice(0,5);
 function render(){
   if(!dia) return; $('stRotas').innerText=dia.np?`${Object.keys(dia.rotas).length} rotas e ${dia.np} pacotes carregados.`:'Nenhuma planilha aberta hoje.';
-  $('nHist').innerText=dia.log.length; $('dtDia').innerText=dataExt();
+  $('nHist').innerText=dia.log.length; $('bLimp').hidden=!dia.np; $('dtDia').innerText=dataExt();
   $('hist').innerHTML=dia.log.slice(0,100).map(l=>`<div class="h"><span>${hhmm(l.t)} ${esc(l.c)}</span><b>${esc(l.r)}${l.na?' · NA':''}</b></div>`).join('');
   $('cidLista').innerHTML=cfg.cids.map((c,i)=>`<div class="h"><span>${esc(c)}</span><button class="lk" data-d="${i}">remover</button></div>`).join('');
   $('cfgLeitor').checked=!!cfg.leitor; renderResumo();
@@ -433,6 +446,11 @@ function exportar(){
   const csv='hora;codigo;rota;na;parada_sugerida\n'+dia.log.slice().reverse().map(l=>{const n=dia.nap[l.c];return [new Date(l.t).toTimeString().slice(0,8),l.c,l.r,l.na?'NA':'',l.na&&n&&n.ps!=null?n.ps:''].join(';');}).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'})); a.download='alocacoes_'+dia.data+'.csv'; a.click();
 }
+function limparPlan(){
+  if(!dia||!dia.np) return;
+  if(!confirm(`Remover a planilha importada (${Object.keys(dia.rotas).length} rotas, ${dia.np} pacotes)?\nOs NAs já alocados e o histórico continuam salvos.`)) return;
+  dia.rotas={}; dia.pk={}; dia.pp={}; dia.np=0; atual=null; salvar(); render(); pintar();
+}
 function zerar(){if(confirm('Apagar todos os dados de hoje?')){dia=novoDia();atual=null;salvar();render();pintar();cfgToggle();}}
 
 // ---------- Offline (PWA): só funciona com os arquivos publicados em https ----------
@@ -460,7 +478,7 @@ function ligar(){
   $('bCfg').onclick=cfgToggle; $('tOp').onclick=()=>aba('op'); $('tDa').onclick=()=>aba('da');
   $('bAddr').onclick=()=>{addrAbrir($('addr').hidden); if(!$('addr').hidden) $('mEnd').focus();};
   $('bBusca').onclick=buscarManual; $('bOk').onclick=confirmar; $('bUndo').onclick=()=>atual&&desfazer(atual.c);
-  $('bAddCid').onclick=addCid; $('bExp').onclick=exportar; $('bZer').onclick=zerar;
+  $('bAddCid').onclick=addCid; $('bExp').onclick=exportar; $('bLimp').onclick=limparPlan; $('bZer').onclick=zerar;
   $('cfgLeitor').onchange=e=>{cfg.leitor=e.target.checked;cfgSalvar();aplicarTeclado();};
   $('alts').onclick=e=>{const b=e.target.closest('button[data-r]'); if(b) escolher(b.dataset.r);};
   $('resumo').onclick=e=>{const b=e.target.closest('button[data-u]'); if(b) desfazer(b.dataset.u);};
