@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roteirizador v35</title>
+<title>Roteirizador v36</title>
 <meta name="theme-color" content="#131921">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -32,6 +32,19 @@ label{display:block;font-weight:700;font-size:14px;margin:16px 0 4px}
 label.chk{display:flex;gap:8px;align-items:center;font-weight:400;margin:16px 0 0}
 .links{display:flex;gap:18px;align-items:center}
 #addr button{width:100%;margin-top:6px}
+#addr button.lk{width:auto;margin-top:2px}
+.inw{position:relative}
+.inw input{padding-right:52px}
+#addr button.mic{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:40px;height:40px;margin:0;padding:0;display:flex;align-items:center;justify-content:center;background:none;border:0;border-radius:50%;color:#8D9096}
+#addr button.mic svg{width:22px;height:22px}
+#addr button.mic:hover{color:var(--mut)}
+#addr button.mic.on{color:var(--red);background:rgba(177,39,4,.1);animation:pulso 1.2s ease-in-out infinite}
+@keyframes pulso{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){#addr button.mic.on{animation:none}}
+#micMsg{margin:6px 2px 0}
+#tbrBox{margin-top:6px}
+#resumo .stat{display:flex;justify-content:space-between;padding:4px 2px;border-bottom:1px solid #eee}
+#resumo .stat b{color:var(--ink)}
 #res{margin-top:14px}
 .okbox{background:var(--grn);color:#fff;border-radius:8px;padding:16px}
 .okp{font-size:30px;font-weight:700;line-height:1.2;margin-top:2px}
@@ -91,14 +104,14 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
 <nav id="nav"><button id="tOp" class="on">Operar</button><button id="tDa">Dados</button></nav>
 
 <main id="op">
-  <input type="text" id="cod" placeholder="TBR" autocomplete="off" autocapitalize="characters" inputmode="numeric">
-  <div class="links"><button class="lk" id="bAddr">Buscar pelo endereço ▸</button><button class="lk" id="bCam" hidden>Ler com a câmera</button></div>
-  <div id="addr" hidden>
-    <input type="text" id="mEnd" placeholder="Endereço (rua e número)">
-    <input type="text" id="mBai" placeholder="Bairro">
-    <input type="text" id="mCep" placeholder="CEP" inputmode="numeric">
-    <input type="text" id="mCoo" placeholder="Coordenadas: -23.50, -47.45">
+  <div id="addr">
+    <div class="inw"><input type="text" id="mEnd" placeholder="Endereço (rua e número)" autocomplete="off"><button class="mic" id="bMic" hidden aria-label="Falar o endereço" title="Falar o endereço"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12z"/></svg></button></div>
+    <div class="st" id="micMsg" hidden></div>
+    <input type="text" id="mBai" placeholder="Bairro" autocomplete="off">
+    <input type="text" id="mCep" placeholder="CEP" inputmode="numeric" autocomplete="off">
+    <input type="text" id="mCoo" placeholder="Coordenadas: -23.50, -47.45" autocomplete="off">
     <button class="p" id="bBusca">Buscar rota</button>
+    <button class="lk" id="bLimpEnd">Limpar campos</button>
   </div>
   <div id="res" hidden>
     <div class="okbox" id="okBox" hidden><div class="t" id="okTxt"></div><div class="big" id="okRota"></div><div class="okp" id="okPs" hidden></div><div class="okr"><span class="na" id="okNa"></span><button class="lk" id="bUndo" hidden>Desfazer</button></div></div>
@@ -109,6 +122,11 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
       <button class="p" id="bOk">Confirmar</button>
     </div>
     <div id="entre" hidden></div>
+  </div>
+  <div class="links" style="margin-top:14px"><button class="lk" id="bTbr">Consultar por TBR ▸</button></div>
+  <div id="tbrBox" hidden>
+    <input type="text" id="cod" placeholder="TBR" autocomplete="off" autocapitalize="characters" inputmode="numeric">
+    <div class="links"><button class="lk" id="bCam" hidden>Ler com a câmera</button></div>
   </div>
   <div id="rsm"><button class="lk" id="bRes">Resumo do dia</button><div id="resumo" hidden></div></div>
 </main>
@@ -267,13 +285,14 @@ async function proc(raw){
   if(c===ult.c&&Date.now()-ult.t<2500) return; ult={c,t:Date.now()};
   const r=dia.naf[c]||dia.pk[c]||dia.pk[c.slice(0,12)];
   if(r){const na=!!dia.naf[c], pp=dia.pp||{}, ps=na?null:(pp[c]!=null?pp[c]:pp[c.slice(0,12)]); atual={c,sel:r,na,ok:true,rank:[],enc:na?dia.nap[c]:null,ps:ps==null?null:ps}; registrar(c,r,na); bip(880); return pintar();}
-  ['mEnd','mBai','mCep','mCoo'].forEach(i=>$(i).value='');
+  limparEnd(); tIni=null; marcaIni();
   atual={c,sem:true,sel:'?',na:true,ok:false,nivel:'sem',badge:'Código fora da planilha',info:'Preencha os dados do endereço.',rank:[]};
-  addrAbrir(true); bip(220,.3); pintar(); $('mEnd').focus();
+  bip(220,.3); pintar(); $('mEnd').focus();
 }
 function buscarManual(){
   const co=($('mCoo').value.match(/-?\d+[.,]\d+/g)||[]).map(x=>parseFloat(x.replace(',','.')));
   const addr=[$('mEnd').value.trim(),$('mBai').value.trim()].filter(Boolean).join(', ');
+  marcaIni();
   if(!addr&&co.length<2&&!$('mCep').value.trim()){alert('Informe endereço, CEP ou coordenadas.');return;}
   const c=(atual&&atual.sem)?atual.c:codigoDe($('cod').value.trim().length>=9?$('cod').value:'');   // sem código: só consulta
   return rotear(c,co.length>=2?co[0]:null,co.length>=2?co[1]:null,$('mCep').value.replace(/\D/g,''),addr);
@@ -289,18 +308,23 @@ async function rotear(c,la,lo,cp,addr){
   if(modo==='gps'){nivel=a.dn>2?'baixa':(!b||b.custo>=a.custo*K1+K2)?'alta':'amb'; if(a.tb) nivel='amb';
     info=`Parada mais próxima a ${Math.round(a.dn*1000)} m`+(a.junto?' · mesmo local':'')+(a.tb?' · desempate pelo CEP':'')+(b?` · 2ª opção ${b.rota} (${Math.round(b.dn*1000)} m)`:'');}
   else{nivel=(a.n>=3&&(!b||a.n>=2*b.n))?'amb':'baixa'; info=`Sem coordenadas: ${a.n} paradas da rota com o mesmo CEP (${cp5})`;}
-  if(!c) info+=' · sem código: apenas consulta';
   atual={c,sem:eraSem,la,lo,cp,addr,rank,modo,sel:a.rota,na:true,ok:false,nivel,badge:{alta:'Confiança alta',amb:'Confira',baixa:'Pouca certeza'}[nivel],info};
   bip(nivel==='alta'?660:330); pintar();
 }
+function novoId(){let n=0; for(const k of Object.keys(dia.naf)){const m=/^NA-(\d+)$/.exec(k); if(m) n=Math.max(n,+m[1]);} return 'NA-'+String(n+1).padStart(3,'0');}
+const TETO_MS=300000;   // um pacote não conta mais que 5 min (evita distorcer a média se alguém parar no meio)
 function confirmar(){
-  if(!atual||atual.ok||!atual.c||!dia.rotas[atual.sel]) return;
-  const R=dia.rotas[atual.sel], x=(atual.rank||[]).find(r=>r.rota===atual.sel), cp5=(atual.cp||'').slice(0,5);
+  if(!atual||atual.ok||!dia.rotas[atual.sel]) return;
+  if(!atual.c) atual.c=novoId();                      // busca só por endereço: o NA ganha um número (NA-001, NA-002…)
+  const c=atual.c, R=dia.rotas[atual.sel], x=(atual.rank||[]).find(r=>r.rota===atual.sel), cp5=(atual.cp||'').slice(0,5);
   const tem=!!(x&&x.ps!=null), E=tem?encaixe(x,atual.sel,atual.la,atual.lo):{rota:atual.sel};
-  E.cp5=cp5; E.t=Date.now(); dia.nap[atual.c]=E; atual.enc=tem?E:null;
-  if(atual.la!=null&&x&&x.k!=null) R.p.splice(x.k+1,0,[+atual.la.toFixed(5),+atual.lo.toFixed(5),null,null,'NA '+atual.c,x.ps,!!x.junto,cp5]); // a rota passa a "conhecer" esse ponto
+  E.cp5=cp5; E.t=Date.now(); E.ad=atual.addr||''; if(tIni!=null) E.d=Math.min(E.t-tIni,TETO_MS);
+  dia.nap[c]=E; atual.enc=tem?E:null;
+  if(atual.la!=null&&x&&x.k!=null) R.p.splice(x.k+1,0,[+atual.la.toFixed(5),+atual.lo.toFixed(5),null,null,'NA '+c,x.ps,!!x.junto,cp5]); // a rota passa a "conhecer" esse ponto
   if(cp5) R.c[cp5]=(R.c[cp5]||0)+1;
-  dia.naf[atual.c]=atual.sel; atual.ok=true; atual.auto=true; registrar(atual.c,atual.sel,true,true); pintar(); idleStart(); if(cfg.leitor) $('cod').focus();
+  dia.naf[c]=atual.sel; atual.ok=true; atual.auto=true;
+  limparEnd(); tIni=null; micMsg('');                 // limpa o endereço para o próximo pacote
+  registrar(c,atual.sel,true,true); pintar(); idleStart(); foco();
 }
 function desfazer(c){
   const r=dia.naf[c]; if(!r) return; if(!confirm(`Desfazer a alocação de ${c} na ${r}?`)) return;
@@ -309,9 +333,42 @@ function desfazer(c){
   delete dia.naf[c]; delete dia.nap[c];
   const j=dia.log.findIndex(l=>l.c===c&&l.conf); if(j>=0) dia.log.splice(j,1);
   if(atual&&atual.c===c) atual=null;
-  salvar(); render(); pintar(); if(cfg.leitor) $('cod').focus();
+  salvar(); render(); pintar(); foco();
 }
 function registrar(c,r,na,conf){dia.log.unshift({t:Date.now(),c,r,na,conf:!!conf}); if(dia.log.length>400) dia.log.length=400; salvar(); render();}
+
+// ---------- Falar o endereço (reconhecimento de voz do navegador, pt-BR) ----------
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null, ouvindo=false;
+function micMsg(m){$('micMsg').hidden=!m; $('micMsg').innerText=m||'';}
+// "rua das flores número 123 bairro centro CEP 18000-000" → endereço / bairro / CEP
+function falaParse(t){
+  t=' '+String(t||'').replace(/\s+/g,' ').trim()+' '; let cep='', bai='';
+  t=t.replace(/\bcep\b[:\s]*([\d\s.\-]+)/i,(m,d)=>{cep=d.replace(/\D/g,'');return ' ';});
+  t=t.replace(/\bbairro\b[:\s,]*(.+)$/i,(m,b)=>{bai=b.trim();return ' ';});
+  t=t.replace(/\b(n[úu]mero|n[º°])\s*(?=\d)/gi,' ');
+  return {end:t.replace(/\s+/g,' ').replace(/[\s,]+$/,'').trim(),bai:bai.replace(/[\s,.]+$/,''),cep};
+}
+function micToggle(){
+  if(ouvindo){ if(rec) rec.stop(); return; }
+  novoEnd(); limparEnd();
+  rec=new SR(); rec.lang='pt-BR'; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=1;
+  let erro='', texto='';
+  rec.onstart=()=>{ouvindo=true; $('bMic').classList.add('on'); $('bMic').title='Toque para parar'; micMsg('Ouvindo… diga: rua e número, bairro ___, CEP ___');};
+  rec.onresult=e=>{
+    texto=Array.from(e.results).map(r=>r[0].transcript).join(' ');
+    const f=falaParse(texto); $('mEnd').value=f.end; $('mBai').value=f.bai; $('mCep').value=f.cep;
+  };
+  rec.onerror=e=>{erro=e.error||'erro';};
+  rec.onend=()=>{
+    ouvindo=false; $('bMic').classList.remove('on'); $('bMic').title='Falar o endereço';
+    if(erro){ micMsg({'not-allowed':'Permita o uso do microfone no navegador.','service-not-allowed':'Permita o uso do microfone no navegador.','no-speech':'Não ouvi nada. Toque e fale de novo.','network':'Sem internet: o reconhecimento de voz precisa de conexão.','audio-capture':'Microfone não encontrado.'}[erro]||('Erro no microfone: '+erro)); return; }
+    if(!texto.trim()){ micMsg('Não ouvi nada. Toque e fale de novo.'); return; }
+    micMsg('Ouvido: “'+texto.trim()+'”');
+    if($('mEnd').value.trim()||$('mCep').value.trim()) buscarManual();   // já busca a rota; o NA só entra quando você confirmar
+  };
+  try{ rec.start(); }catch(x){ micMsg('Não consegui iniciar o microfone.'); }
+}
 
 // ---------- Câmera (BarcodeDetector, onde existir) ----------
 // Botão "voltar" do celular: fecha a câmera / as configurações em vez de sair do app
@@ -379,7 +436,7 @@ function pintar(){
   if(o.ok){$('okTxt').innerText=`${o.c} alocado em`; $('okRota').innerText=o.sel; $('okNa').innerText=o.na?'NA':''; $('okPs').hidden=o.ps==null; $('okPs').innerText=o.ps==null?'':'Parada '+o.ps; $('bUndo').hidden=!(o.na&&dia.naf[o.c]);}
   else{
     $('sCod').innerText=o.c?'Sugestão para '+o.c:'Sugestão'; $('sRota').innerText=o.sel; $('badge').className=o.nivel; $('badge').innerText=o.badge||''; $('info').innerText=o.info||'';
-    $('bOk').hidden=!(o.c&&dia.rotas[o.sel]); $('bOk').innerText='Confirmar '+o.sel;
+    $('bOk').hidden=!dia.rotas[o.sel]; $('bOk').innerText='Confirmar '+o.sel;
     $('alts').innerHTML=(o.rank||[]).slice(0,4).map(r=>`<button class="${r.rota===o.sel?'s':''}" data-r="${esc(r.rota)}">${esc(r.rota)} ${r.dn!=null?Math.round(r.dn*1000)+' m':r.n+' pc'}</button>`).join('');
   }
   let E=o.enc; if(!E||E.ps==null){E=null; const x=(o.rank||[]).find(r=>r.rota===o.sel); if(x&&x.ps!=null) E=encaixe(x,o.sel,o.la,o.lo);}
@@ -398,40 +455,50 @@ function idleStart(){
   if(!(atual&&atual.auto)) return;
   tIdle=setTimeout(()=>{
     if(!(atual&&atual.auto&&atual.ok)) return;
-    atual=null; pintar(); addrAbrir(false); ['mEnd','mBai','mCep','mCoo'].forEach(i=>$(i).value='');
-    if(cfg.leitor) $('cod').focus();
+    atual=null; pintar(); foco();
   },TEMPO_VOLTA);
 }
 function escolher(r){if(atual&&!atual.ok){atual.sel=r;pintar();}}
 const MESES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 function dataExt(){const d=new Date();return `${String(d.getDate()).padStart(2,'0')} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`;}
 const hhmm=t=>new Date(t).toTimeString().slice(0,5);
+function contaRotas(){const n=Object.keys(dia.rotas),cx=n.filter(x=>/^CX/i.test(x)).length,mx=n.filter(x=>/^MX/i.test(x)).length;return {t:n.length,cx,mx,ou:n.length-cx-mx};}
+function fmtT(ms){const s=Math.round(ms/1000); if(s<60) return s+' s'; const m=Math.floor(s/60); return m+' min '+String(s%60).padStart(2,'0')+' s';}
+function statsNA(){const tm=Object.keys(dia.naf).map(c=>(dia.nap[c]||{}).d).filter(d=>d!=null), tot=tm.reduce((a,b)=>a+b,0); return {n:Object.keys(dia.naf).length,nt:tm.length,tot,med:tm.length?tot/tm.length:null};}
 function render(){
-  if(!dia) return; $('stRotas').innerText=dia.np?`${Object.keys(dia.rotas).length} rotas e ${dia.np} pacotes carregados.`:'Nenhuma planilha aberta hoje.';
+  if(!dia) return; {const q=contaRotas(); $('stRotas').innerHTML=dia.np?`${q.t} rotas e ${dia.np} pacotes carregados.<br><b>${q.cx} rotas CX</b> · <b>${q.mx} rotas MX</b>${q.ou?` · ${q.ou} outras`:''}`:'Nenhuma planilha aberta hoje.';}
   $('nHist').innerText=dia.log.length; $('bLimp').hidden=!dia.np; $('dtDia').innerText=dataExt();
   $('hist').innerHTML=dia.log.slice(0,100).map(l=>`<div class="h"><span>${hhmm(l.t)} ${esc(l.c)}</span><b>${esc(l.r)}${l.na?' · NA':''}</b></div>`).join('');
   $('cidLista').innerHTML=cfg.cids.map((c,i)=>`<div class="h"><span>${esc(c)}</span><button class="lk" data-d="${i}">remover</button></div>`).join('');
   $('cfgLeitor').checked=!!cfg.leitor; renderResumo();
 }
 function renderResumo(){
-  const por={}, nas=Object.entries(dia.naf);
-  for(const [c,r] of nas) (por[r]=por[r]||[]).push(Object.assign({c},dia.nap[c]||{}));
+  const por={}, nas=Object.entries(dia.naf), st=statsNA(), q=contaRotas();
+  for(const [c,r] of nas) (por[r]=por[r]||[]).push(Object.assign({},dia.nap[c]||{},{c}));
   const rotas=Object.keys(por).sort((a,b)=>a.localeCompare(b,'pt',{numeric:true}));
-  $('bRes').innerText='Resumo do dia: '+(nas.length?`${nas.length} NA em ${rotas.length} ${rotas.length>1?'rotas':'rota'}`:'nenhum NA')+($('resumo').hidden?' ▸':' ▾');
-  if(!rotas.length){$('resumo').innerHTML='Nenhum NA alocado hoje.';return;}
-  $('resumo').innerHTML=rotas.map(r=>{
+  $('bRes').innerText='Resumo do dia: '+(nas.length?`${nas.length} NA em ${rotas.length} ${rotas.length>1?'rotas':'rota'}`+(st.med!=null?` · ${fmtT(st.med)}/pacote`:''):'nenhum NA')+($('resumo').hidden?' ▸':' ▾');
+  let cab=`<div class="stat"><span>NA roteirizados</span><b>${st.n}</b></div>`+
+    `<div class="stat"><span>Tempo roteirizando</span><b>${st.nt?fmtT(st.tot):'–'}</b></div>`+
+    `<div class="stat"><span>Média por pacote roteirizado</span><b>${st.med!=null?fmtT(st.med):'–'}</b></div>`+
+    (dia.np?`<div class="stat"><span>Rotas carregadas</span><b>${q.cx} CX · ${q.mx} MX</b></div>`:'');
+  if(!rotas.length){$('resumo').innerHTML=cab+'<div class="rt">Nenhum NA alocado hoje.</div>';return;}
+  $('resumo').innerHTML=cab+rotas.map(r=>{
     const it=por[r].sort((a,b)=>(a.ps==null)-(b.ps==null)||a.ps-b.ps||a.c.localeCompare(b.c));
     return `<div class="rt"><div class="rh"><b>${esc(r)}</b><span>${it.length} NA</span></div>`+it.map(x=>
-      `<div class="h"><span>${x.ps!=null?'Parada '+esc(x.ps):'Sem parada'} · ${esc(x.c)}${x.J?' <span class="mut">(mesmo local)</span>':''}</span><span>`+
+      `<div class="h"><span>${x.ps!=null?'Parada '+esc(x.ps):'Sem parada'} · ${esc(rotulo(x))}${x.d!=null?` <span class="mut">(${fmtT(x.d)})</span>`:''}${x.J?' <span class="mut">(mesmo local)</span>':''}</span><span>`+
       (x.la!=null?`<a href="${urlMapa(x.la,x.lo)}" target="_blank" rel="noopener">mapa</a> · `:'')+`<button class="lk" data-u="${esc(x.c)}">desfazer</button></span></div>`).join('')+`</div>`;
   }).join('');
 }
+const rotulo=x=>(/^NA-\d+$/.test(x.c)&&x.ad)?curto(x.ad):x.c;
 let abaAtual='op';
 function aba(a){
   abaAtual=a;
   for(const [k,id,t] of [['op','op','tOp'],['da','da','tDa']]){$(id).hidden=a!==k;$(t).className=a===k?'on':'';}
-  if(a==='op') $('cod').focus();
+  if(a==='op') foco();
 }
+// Foco: no computador vai para o endereço (ou TBR, se aberto); no celular não abre o teclado sozinho (dá para falar)
+function foco(){ if(!$('tbrBox').hidden) $('cod').focus(); else if(window.matchMedia&&matchMedia('(pointer:fine)').matches) $('mEnd').focus(); }
+function tbrToggle(){const v=$('tbrBox').hidden; $('tbrBox').hidden=!v; $('bTbr').innerText='Consultar por TBR '+(v?'▾':'▸'); if(v) $('cod').focus();}
 function cfgToggle(){
   const abrir=$('pcfg').hidden;
   if(abrir){ if(!cfgHist) cfgHist=histPush(); } else if(cfgHist){ cfgHist=false; histVolta(); }
@@ -439,12 +506,19 @@ function cfgToggle(){
   if(abrir){$('op').hidden=true;$('da').hidden=true;} else aba(abaAtual);
   window.scrollTo(0,0);
 }
-function addrAbrir(v){$('addr').hidden=!v;$('bAddr').innerText='Buscar pelo endereço '+(v?'▾':'▸');}
+const CAMPOS=['mEnd','mBai','mCep','mCoo'];
+const limparEnd=()=>CAMPOS.forEach(i=>$(i).value='');
+// Cronômetro do pacote: começa na primeira ação (digitar, falar, buscar) e termina em "Confirmar"
+let tIni=null;
+const marcaIni=()=>{if(tIni==null) tIni=Date.now();};
+// Ao começar um novo endereço, some a tela do NA anterior
+function novoEnd(){marcaIni(); if(atual&&atual.ok){atual=null;clearTimeout(tIdle);pintar();}}
 function addCid(){const v=$('cidNova').value.trim(); if(v&&!cfg.cids.includes(v)){cfg.cids.push(v);cfgSalvar();} $('cidNova').value=''; render();}
 function delCid(i){if(cfg.cids.length>1){cfg.cids.splice(i,1);cfgSalvar();render();}else alert('Mantenha ao menos uma cidade.');}
 const aplicarTeclado=()=>{$('cod').inputMode=cfg.leitor?'none':'numeric';};
 function exportar(){
-  const csv='hora;codigo;rota;na;parada_sugerida\n'+dia.log.slice().reverse().map(l=>{const n=dia.nap[l.c];return [new Date(l.t).toTimeString().slice(0,8),l.c,l.r,l.na?'NA':'',l.na&&n&&n.ps!=null?n.ps:''].join(';');}).join('\n');
+  const lim=v=>String(v||'').replace(/[;\r\n]+/g,' ');
+  const csv='hora;codigo;rota;na;parada_sugerida;tempo_s;endereco\n'+dia.log.slice().reverse().map(l=>{const n=dia.nap[l.c];return [new Date(l.t).toTimeString().slice(0,8),l.c,l.r,l.na?'NA':'',l.na&&n&&n.ps!=null?n.ps:'',l.na&&n&&n.d!=null?Math.round(n.d/1000):'',l.na&&n?lim(n.ad):''].join(';');}).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'})); a.download='alocacoes_'+dia.data+'.csv'; a.click();
 }
 function limparPlan(){
@@ -469,7 +543,7 @@ function ligar(){
   const leu=()=>{const v=inp.value; inp.value=''; if(/\d{9}/.test(v)) proc(v);};
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(tmr);leu();}});
   inp.addEventListener('input',()=>{clearTimeout(tmr);tmr=setTimeout(()=>{if(/^\s*(TBR)?\d{9}(\d{3})?\s*$/i.test(inp.value)) leu();},300);});
-  ['mEnd','mBai','mCep','mCoo'].forEach(i=>$(i).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();buscarManual();}}));
+  CAMPOS.forEach(i=>{$(i).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();buscarManual();}}); $(i).addEventListener('input',novoEnd);});
   ['pointerdown','keydown','input'].forEach(ev=>document.addEventListener(ev,()=>{if(atual&&atual.auto) idleStart();},true)); window.addEventListener('scroll',()=>{if(atual&&atual.auto) idleStart();},{passive:true});
   window.addEventListener('popstate',()=>{
     if(ign>0){ign--;return;}
@@ -477,7 +551,8 @@ function ligar(){
     if(!$('pcfg').hidden){cfgHist=false;cfgToggle();}
   });
   $('bCfg').onclick=cfgToggle; $('tOp').onclick=()=>aba('op'); $('tDa').onclick=()=>aba('da');
-  $('bAddr').onclick=()=>{addrAbrir($('addr').hidden); if(!$('addr').hidden) $('mEnd').focus();};
+  $('bTbr').onclick=tbrToggle; $('bLimpEnd').onclick=()=>{limparEnd();tIni=null;micMsg('');if(atual&&!atual.ok){atual=null;pintar();}};
+  if(SR){ $('bMic').hidden=false; $('bMic').onclick=micToggle; }
   $('bBusca').onclick=buscarManual; $('bOk').onclick=confirmar; $('bUndo').onclick=()=>atual&&desfazer(atual.c);
   $('bAddCid').onclick=addCid; $('bExp').onclick=exportar; $('bLimp').onclick=limparPlan; $('bZer').onclick=zerar;
   $('cfgLeitor').onchange=e=>{cfg.leitor=e.target.checked;cfgSalvar();aplicarTeclado();};
@@ -499,7 +574,7 @@ async function boot(){
   await carregar();
   dia=migra(ld('dia',null)); cfg=Object.assign(cfg,ld('cfg',{})); geo=ld('geo',{});
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
-  ligar(); aplicarTeclado(); chk(); $('cod').focus(); setInterval(chk,30000); pwa();
+  ligar(); aplicarTeclado(); chk(); foco(); setInterval(chk,30000); pwa();
 }
 window.addEventListener('load',boot);
 </script>
