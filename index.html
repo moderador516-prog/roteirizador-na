@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roteirizador v25</title>
+<title>Roteirizador v27</title>
 <meta name="theme-color" content="#131921">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -64,7 +64,11 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
 .rt{margin-top:12px}.rh{display:flex;justify-content:space-between;font-size:13px;padding-bottom:2px;border-bottom:1px solid var(--line)}
 #resumo a,#resumo button.lk{color:var(--mut);font-size:13px;text-decoration:underline}
 #cam{position:fixed;inset:0;z-index:10;background:#000;display:flex;flex-direction:column}
-#cam video{flex:1;min-height:0;width:100%;object-fit:cover}
+.camW{position:relative;flex:1;min-height:0;overflow:hidden}
+#cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#camMask{position:absolute;left:5%;width:90%;top:50%;transform:translateY(-50%);aspect-ratio:3.2/1;border:2px solid var(--or);border-radius:10px;box-shadow:0 0 0 100vmax rgba(0,0,0,.62)}
+#camMask::after{content:'';position:absolute;left:4%;right:4%;top:50%;height:2px;background:rgba(255,153,0,.8)}
+.camBar span{flex:1;font-size:14px}
 .camBar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px;color:#fff}
 </style>
 </head>
@@ -79,7 +83,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
   <div class="row" style="margin-top:18px"><button id="bExp">Exportar CSV</button><button id="bZer">Zerar o dia</button></div>
   <div class="st">Os dados valem até as 00:00.</div>
 </section>
-<nav><button id="tOp" class="on">Operar</button><button id="tDa">Dados</button></nav>
+<nav id="nav"><button id="tOp" class="on">Operar</button><button id="tDa">Dados</button></nav>
 
 <main id="op">
   <input type="text" id="cod" placeholder="TBR" autocomplete="off" autocapitalize="characters" inputmode="numeric">
@@ -105,6 +109,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
 </main>
 
 <main id="da" hidden>
+  <div id="dtDia" style="font-size:16px;margin-bottom:14px"></div>
   <label>Planilha de rotas do dia (.xls ou .xlsx)</label>
   <input type="file" id="fRotas" hidden accept="application/*,text/*,.xls,.xlsx,.csv">
   <input type="file" id="fRotas2" hidden>
@@ -113,7 +118,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
   <div class="st" id="stRotas"></div>
 </main>
 
-<div id="cam" hidden><video id="camV" playsinline muted></video><div class="camBar"><span>Aponte para o código de barras</span><button id="bCamX">Fechar</button></div></div>
+<div id="cam" hidden><div class="camW"><video id="camV" playsinline muted></video><div id="camMask"></div></div><div class="camBar"><span>Encaixe o código de barras na faixa</span><button id="bTorch" hidden>Lanterna</button><button id="bCamX">Fechar</button></div></div>
 
 <script>
 // =====================================================================
@@ -281,7 +286,7 @@ function confirmar(){
   E.cp5=cp5; E.t=Date.now(); dia.nap[atual.c]=E; atual.enc=tem?E:null;
   if(atual.la!=null&&x&&x.k!=null) R.p.splice(x.k+1,0,[+atual.la.toFixed(5),+atual.lo.toFixed(5),null,null,'NA '+atual.c,x.ps,!!x.junto]); // a rota passa a "conhecer" esse ponto
   if(cp5) R.c[cp5]=(R.c[cp5]||0)+1;
-  dia.naf[atual.c]=atual.sel; atual.ok=true; registrar(atual.c,atual.sel,true,true); pintar(); if(cfg.leitor) $('cod').focus();
+  dia.naf[atual.c]=atual.sel; atual.ok=true; atual.auto=true; registrar(atual.c,atual.sel,true,true); pintar(); idleStart(); if(cfg.leitor) $('cod').focus();
 }
 function desfazer(c){
   const r=dia.naf[c]; if(!r) return; if(!confirm(`Desfazer a alocação de ${c} na ${r}?`)) return;
@@ -295,18 +300,45 @@ function desfazer(c){
 function registrar(c,r,na,conf){dia.log.unshift({t:Date.now(),c,r,na,conf:!!conf}); if(dia.log.length>400) dia.log.length=400; salvar(); render();}
 
 // ---------- Câmera (BarcodeDetector, onde existir) ----------
-let camS=null, camT=null;
+let camS=null, camT=null, camN=0, camOcup=false, camCv=null, camLig=false;
+// Área da faixa (máscara) em pixels do vídeo, levando em conta o recorte do object-fit:cover
+function camCorte(v){
+  const vr=v.getBoundingClientRect(), mr=$('camMask').getBoundingClientRect(), vw=v.videoWidth, vh=v.videoHeight;
+  if(!vw||!vh||!vr.width||!vr.height) return null;
+  const sc=Math.max(vr.width/vw,vr.height/vh), ox=(vw*sc-vr.width)/2, oy=(vh*sc-vr.height)/2;
+  const x=Math.max(0,(mr.left-vr.left+ox)/sc), y=Math.max(0,(mr.top-vr.top+oy)/sc);
+  const w=Math.min(vw-x,mr.width/sc), h=Math.min(vh-y,mr.height/sc);
+  return (w>20&&h>20)?{x,y,w,h}:null;
+}
 async function camAbrir(){
   try{ localStorage.setItem(LS+'camtry','1'); }catch(e){}
   try{
     const fm=(await BarcodeDetector.getSupportedFormats()).filter(f=>['code_128','code_39','qr_code','data_matrix','itf','ean_13'].includes(f));
     const det=new BarcodeDetector(fm.length?{formats:fm}:undefined);
-    camS=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    camS=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    const tr=camS.getVideoTracks()[0]; let cp={}; try{cp=(tr.getCapabilities&&tr.getCapabilities())||{};}catch(e){}
+    try{ if(cp.focusMode&&cp.focusMode.includes('continuous')) await tr.applyConstraints({advanced:[{focusMode:'continuous'}]}); }catch(e){}
+    camLig=false; $('bTorch').innerText='Lanterna'; $('bTorch').hidden=!cp.torch;
     const v=$('camV'); v.srcObject=camS; await v.play(); $('cam').hidden=false; try{localStorage.removeItem(LS+'camtry');}catch(e){}
-    camT=setInterval(async()=>{try{for(const b of await det.detect(v)){const c=codigoDe(b.rawValue); if(/^TBR\d{9,15}$/.test(c)){camFechar();proc(b.rawValue);return;}}}catch(e){}},250);
+    camN=0; camOcup=false;
+    camT=setInterval(async()=>{
+      if(camOcup) return; camOcup=true;
+      try{
+        const r=camCorte(v), alvos=[];
+        if(r){ const cv=camCv||(camCv=document.createElement('canvas')), k=Math.min(1,1400/r.w);
+          cv.width=Math.round(r.w*k); cv.height=Math.round(r.h*k); cv.getContext('2d').drawImage(v,r.x,r.y,r.w,r.h,0,0,cv.width,cv.height); alvos.push(cv); }
+        if(!r||++camN%4===0) alvos.push(v);          // de vez em quando olha a imagem toda
+        for(const a of alvos) for(const b of await det.detect(a)){const c=codigoDe(b.rawValue); if(/^TBR\d{9,15}$/.test(c)){camFechar();proc(b.rawValue);return;}}
+      }catch(e){} finally{camOcup=false;}
+    },200);
   }catch(e){camFechar();try{localStorage.removeItem(LS+'camtry');}catch(x){}alert('Não consegui abrir a câmera: '+(e.message||e.name)+'\n(A câmera só funciona em página https.)');}
 }
-function camFechar(){clearInterval(camT);camT=null;if(camS){camS.getTracks().forEach(t=>t.stop());camS=null;}$('camV').srcObject=null;$('cam').hidden=true;}
+async function camLanterna(){
+  const t=camS&&camS.getVideoTracks()[0]; if(!t) return; camLig=!camLig;
+  try{await t.applyConstraints({advanced:[{torch:camLig}]});}catch(e){camLig=!camLig;}
+  $('bTorch').innerText=camLig?'Lanterna ligada':'Lanterna';
+}
+function camFechar(){clearInterval(camT);camT=null;camLig=false;$('bTorch').hidden=true;if(camS){camS.getTracks().forEach(t=>t.stop());camS=null;}$('camV').srcObject=null;$('cam').hidden=true;}
 
 // ---------- Tela ----------
 const art=s=>/^parada/.test(s)?'da':'do';
@@ -327,11 +359,24 @@ function pintar(){
   if(E.la!=null) h+=`<div class="mp"><a href="${urlMapa(E.la,E.lo)}" target="_blank" rel="noopener">Ver no mapa ↗</a></div>`;
   $('entre').innerHTML=h;
 }
+const TEMPO_VOLTA=5000;   // ms sem nenhuma ação após alocar um NA, até voltar à tela inicial
+let tIdle=null;
+function idleStart(){
+  clearTimeout(tIdle);
+  if(!(atual&&atual.auto)) return;
+  tIdle=setTimeout(()=>{
+    if(!(atual&&atual.auto&&atual.ok)) return;
+    atual=null; pintar(); addrAbrir(false); ['mEnd','mBai','mCep','mCoo'].forEach(i=>$(i).value='');
+    if(cfg.leitor) $('cod').focus();
+  },TEMPO_VOLTA);
+}
 function escolher(r){if(atual&&!atual.ok){atual.sel=r;pintar();}}
+const MESES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+function dataExt(){const d=new Date();return `${String(d.getDate()).padStart(2,'0')} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`;}
 const hhmm=t=>new Date(t).toTimeString().slice(0,5);
 function render(){
   if(!dia) return; $('stRotas').innerText=dia.np?`${Object.keys(dia.rotas).length} rotas e ${dia.np} pacotes carregados.`:'Nenhuma planilha aberta hoje.';
-  $('nHist').innerText=dia.log.length;
+  $('nHist').innerText=dia.log.length; $('dtDia').innerText=dataExt();
   $('hist').innerHTML=dia.log.slice(0,100).map(l=>`<div class="h"><span>${hhmm(l.t)} ${esc(l.c)}</span><b>${esc(l.r)}${l.na?' · NA':''}</b></div>`).join('');
   $('cidLista').innerHTML=cfg.cids.map((c,i)=>`<div class="h"><span>${esc(c)}</span><button class="lk" data-d="${i}">remover</button></div>`).join('');
   $('cfgLeitor').checked=!!cfg.leitor; renderResumo();
@@ -349,11 +394,18 @@ function renderResumo(){
       (x.la!=null?`<a href="${urlMapa(x.la,x.lo)}" target="_blank" rel="noopener">mapa</a> · `:'')+`<button class="lk" data-u="${esc(x.c)}">desfazer</button></span></div>`).join('')+`</div>`;
   }).join('');
 }
+let abaAtual='op';
 function aba(a){
+  abaAtual=a;
   for(const [k,id,t] of [['op','op','tOp'],['da','da','tDa']]){$(id).hidden=a!==k;$(t).className=a===k?'on':'';}
   if(a==='op') $('cod').focus();
 }
-const cfgToggle=()=>{$('pcfg').hidden=!$('pcfg').hidden;};
+function cfgToggle(){
+  const abrir=$('pcfg').hidden;
+  $('pcfg').hidden=!abrir; $('nav').hidden=abrir; $('bCfg').innerText=abrir?'Voltar':'Configurações';
+  if(abrir){$('op').hidden=true;$('da').hidden=true;} else aba(abaAtual);
+  window.scrollTo(0,0);
+}
 function addrAbrir(v){$('addr').hidden=!v;$('bAddr').innerText='Buscar pelo endereço '+(v?'▾':'▸');}
 function addCid(){const v=$('cidNova').value.trim(); if(v&&!cfg.cids.includes(v)){cfg.cids.push(v);cfgSalvar();} $('cidNova').value=''; render();}
 function delCid(i){if(cfg.cids.length>1){cfg.cids.splice(i,1);cfgSalvar();render();}else alert('Mantenha ao menos uma cidade.');}
@@ -380,6 +432,7 @@ function ligar(){
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(tmr);leu();}});
   inp.addEventListener('input',()=>{clearTimeout(tmr);tmr=setTimeout(()=>{if(/^\s*(TBR)?\d{9}(\d{3})?\s*$/i.test(inp.value)) leu();},300);});
   ['mEnd','mBai','mCep','mCoo'].forEach(i=>$(i).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();buscarManual();}}));
+  ['pointerdown','keydown','input'].forEach(ev=>document.addEventListener(ev,()=>{if(atual&&atual.auto) idleStart();},true)); window.addEventListener('scroll',()=>{if(atual&&atual.auto) idleStart();},{passive:true});
   $('bCfg').onclick=cfgToggle; $('tOp').onclick=()=>aba('op'); $('tDa').onclick=()=>aba('da');
   $('bAddr').onclick=()=>{addrAbrir($('addr').hidden); if(!$('addr').hidden) $('mEnd').focus();};
   $('bBusca').onclick=buscarManual; $('bOk').onclick=confirmar; $('bUndo').onclick=()=>atual&&desfazer(atual.c);
@@ -396,7 +449,7 @@ function ligar(){
     try{ if(localStorage.getItem(LS+'camtry')){ $('bCam').innerText='Câmera travou da última vez. Tentar de novo'; localStorage.removeItem(LS+'camtry'); } }catch(e){}
   }
   $('bRes').onclick=()=>{$('resumo').hidden=!$('resumo').hidden;renderResumo();};
-  $('bCam').onclick=camAbrir; $('bCamX').onclick=camFechar;
+  $('bCam').onclick=camAbrir; $('bCamX').onclick=camFechar; $('bTorch').onclick=camLanterna;
 }
 async function boot(){
   await carregar();
