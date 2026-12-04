@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roteirizador v28</title>
+<title>Roteirizador v29</title>
 <meta name="theme-color" content="#131921">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -68,7 +68,8 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
 #cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #camMask{position:absolute;left:5%;width:90%;top:50%;transform:translateY(-50%);aspect-ratio:3.2/1;border:2px solid var(--or);border-radius:10px;box-shadow:0 0 0 100vmax rgba(0,0,0,.62)}
 #camMask::after{content:'';position:absolute;left:4%;right:4%;top:50%;height:2px;background:rgba(255,153,0,.8)}
-.camBar span{flex:1;font-size:14px}
+.camBar span{flex:1;font-size:14px;overflow-wrap:anywhere}
+.camZ{display:flex;gap:10px;align-items:center;padding:10px 14px 0;color:#fff;font-size:14px}.camZ input{flex:1}
 .camBar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px;color:#fff}
 </style>
 </head>
@@ -118,7 +119,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
   <div class="st" id="stRotas"></div>
 </main>
 
-<div id="cam" hidden><div class="camW"><video id="camV" playsinline muted></video><div id="camMask"></div></div><div class="camBar"><span>Encaixe o código de barras na faixa</span><button id="bTorch" hidden>Lanterna</button><button id="bCamX">Fechar</button></div></div>
+<div id="cam" hidden><div class="camW"><video id="camV" playsinline muted></video><div id="camMask"></div></div><div class="camZ" id="camZ" hidden><span>Zoom</span><input type="range" id="camZoom"></div><div class="camBar"><span id="camMsg">Encaixe o código de barras na faixa</span><button id="bTorch" hidden>Lanterna</button><button id="bCamX">Fechar</button></div></div>
 
 <script>
 // =====================================================================
@@ -304,6 +305,7 @@ function registrar(c,r,na,conf){dia.log.unshift({t:Date.now(),c,r,na,conf:!!conf
 let camHist=false, cfgHist=false, ign=0;
 const histPush=()=>{try{history.pushState({r:1},'');return true;}catch(e){return false;}};
 const histVolta=()=>{ign++; try{history.back();}catch(e){ign--;}};
+const CAM_DICA='Encaixe o código de barras na faixa';
 let camS=null, camT=null, camN=0, camOcup=false, camCv=null, camLig=false;
 // Área da faixa (máscara) em pixels do vídeo, levando em conta o recorte do object-fit:cover
 function camCorte(v){
@@ -317,11 +319,13 @@ function camCorte(v){
 async function camAbrir(){
   try{ localStorage.setItem(LS+'camtry','1'); }catch(e){}
   try{
-    const fm=(await BarcodeDetector.getSupportedFormats()).filter(f=>['code_128','code_39','qr_code','data_matrix','itf','ean_13'].includes(f));
-    const det=new BarcodeDetector(fm.length?{formats:fm}:undefined);
+    const det=new BarcodeDetector();        // sem filtro: aceita qualquer tipo de código
+    $('camMsg').innerText=CAM_DICA;
     camS=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
     const tr=camS.getVideoTracks()[0]; let cp={}; try{cp=(tr.getCapabilities&&tr.getCapabilities())||{};}catch(e){}
     try{ if(cp.focusMode&&cp.focusMode.includes('continuous')) await tr.applyConstraints({advanced:[{focusMode:'continuous'}]}); }catch(e){}
+    if(cp.zoom){ const z=cp.zoom, ini=Math.min(Math.max(2,z.min),z.max), r=$('camZoom'); r.min=z.min; r.max=z.max; r.step=z.step||0.1; r.value=ini; $('camZ').hidden=false;
+      try{ await tr.applyConstraints({advanced:[{zoom:ini}]}); }catch(e){} } else $('camZ').hidden=true;
     camLig=false; $('bTorch').innerText='Lanterna'; $('bTorch').hidden=!cp.torch;
     const v=$('camV'); v.srcObject=camS; await v.play(); $('cam').hidden=false; try{localStorage.removeItem(LS+'camtry');}catch(e){}
     if(!camHist) camHist=histPush();
@@ -333,7 +337,7 @@ async function camAbrir(){
         if(r){ const cv=camCv||(camCv=document.createElement('canvas')), k=Math.min(1,1400/r.w);
           cv.width=Math.round(r.w*k); cv.height=Math.round(r.h*k); cv.getContext('2d').drawImage(v,r.x,r.y,r.w,r.h,0,0,cv.width,cv.height); alvos.push(cv); }
         if(!r||++camN%4===0) alvos.push(v);          // de vez em quando olha a imagem toda
-        for(const a of alvos) for(const b of await det.detect(a)){const c=codigoDe(b.rawValue); if(/^TBR\d{9,15}$/.test(c)){camFechar();proc(b.rawValue);return;}}
+        for(const a of alvos) for(const b of await det.detect(a)){const raw=String(b.rawValue||''); if(/\d{9}/.test(raw)){camFechar();proc(raw);return;} $('camMsg').innerText='Lido: '+raw.slice(0,30)+' (não parece um TBR)';}
       }catch(e){} finally{camOcup=false;}
     },200);
   }catch(e){camFechar();try{localStorage.removeItem(LS+'camtry');}catch(x){}alert('Não consegui abrir a câmera: '+(e.message||e.name)+'\n(A câmera só funciona em página https.)');}
@@ -343,7 +347,7 @@ async function camLanterna(){
   try{await t.applyConstraints({advanced:[{torch:camLig}]});}catch(e){camLig=!camLig;}
   $('bTorch').innerText=camLig?'Lanterna ligada':'Lanterna';
 }
-function camFechar(){clearInterval(camT);camT=null;camLig=false;$('bTorch').hidden=true;if(camS){camS.getTracks().forEach(t=>t.stop());camS=null;}$('camV').srcObject=null;$('cam').hidden=true;if(camHist){camHist=false;histVolta();}}
+function camFechar(){clearInterval(camT);camT=null;camLig=false;$('bTorch').hidden=true;$('camZ').hidden=true;if(camS){camS.getTracks().forEach(t=>t.stop());camS=null;}$('camV').srcObject=null;$('cam').hidden=true;if(camHist){camHist=false;histVolta();}}
 
 // ---------- Tela ----------
 const art=s=>/^parada/.test(s)?'da':'do';
@@ -461,6 +465,7 @@ function ligar(){
   }
   $('bRes').onclick=()=>{$('resumo').hidden=!$('resumo').hidden;renderResumo();};
   $('bCam').onclick=camAbrir; $('bCamX').onclick=camFechar; $('bTorch').onclick=camLanterna;
+  $('camZoom').oninput=e=>{const t=camS&&camS.getVideoTracks()[0]; if(t) t.applyConstraints({advanced:[{zoom:+e.target.value}]}).catch(()=>{});};
 }
 async function boot(){
   await carregar();
