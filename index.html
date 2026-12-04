@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roteirizador v34</title>
+<title>Roteirizador v35</title>
 <meta name="theme-color" content="#131921">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -71,6 +71,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
 #camMask::after{content:'';position:absolute;left:4%;right:4%;top:50%;height:2px;background:rgba(255,153,0,.8)}
 .camBar span{flex:1;font-size:14px;overflow-wrap:anywhere}
 .camZ{display:flex;gap:10px;align-items:center;padding:10px 14px 0;color:#fff;font-size:14px}.camZ input{flex:1;accent-color:#9AA0A0}
+#bTorch{width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center;flex:none}#bTorch svg{width:22px;height:22px}#bTorch.on{background:var(--yel);border-color:var(--yel)}
 #camBot{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);padding-bottom:env(safe-area-inset-bottom,0px);transition:background .15s}
 #camBot.ok{background:rgba(6,125,98,.82)}#camBot.err{background:rgba(177,39,4,.82)}
 .camBar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px;color:#fff}
@@ -123,7 +124,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
   <button id="bLimp" style="width:100%;margin-top:18px;color:var(--red)" hidden>Limpar dados da planilha</button>
 </main>
 
-<div id="cam" hidden><div class="camW"><video id="camV" playsinline muted></video><div id="camMask"></div></div><div id="camBot"><div class="camZ" id="camZ" hidden><span>Zoom</span><input type="range" id="camZoom"></div><div class="camBar"><span id="camMsg">Encaixe o código de barras na faixa</span><button id="bTorch" hidden>Lanterna</button><button id="bCamX">Fechar</button></div></div></div>
+<div id="cam" hidden><div class="camW"><video id="camV" playsinline muted></video><div id="camMask"></div></div><div id="camBot"><div class="camZ" id="camZ" hidden><span>Zoom</span><input type="range" id="camZoom"></div><div class="camBar"><span id="camMsg">Encaixe o código de barras na faixa</span><button id="bTorch" hidden aria-label="Lanterna" title="Lanterna"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg></button><button id="bCamX">Fechar</button></div></div></div>
 
 <script>
 // =====================================================================
@@ -340,7 +341,7 @@ async function camAbrir(){
     try{ if(cp.focusMode&&cp.focusMode.includes('continuous')) await tr.applyConstraints({advanced:[{focusMode:'continuous'}]}); }catch(e){}
     if(cp.zoom){ const z=cp.zoom, ini=Math.min(Math.max(2,z.min),z.max), r=$('camZoom'); r.min=z.min; r.max=z.max; r.step=z.step||0.1; r.value=ini; $('camZ').hidden=false;
       try{ await tr.applyConstraints({advanced:[{zoom:ini}]}); }catch(e){} } else $('camZ').hidden=true;
-    camLig=false; $('bTorch').innerText='Lanterna'; $('bTorch').hidden=false;   // sempre visível; se não funcionar, o app avisa
+    camLig=false; $('bTorch').classList.remove('on'); $('bTorch').hidden=false;   // sempre visível; se não funcionar, o app avisa
     const v=$('camV'); v.srcObject=camS; await v.play(); $('cam').hidden=false; try{localStorage.removeItem(LS+'camtry');}catch(e){}
     if(!camHist) camHist=histPush();
     camN=0; camOcup=false;
@@ -365,10 +366,10 @@ async function camLanterna(){
   const t=camS&&camS.getVideoTracks()[0]; if(!t) return;
   const quer=!camLig; let ok=true;
   try{ await t.applyConstraints({advanced:[{torch:quer}]}); const st=t.getSettings&&t.getSettings(); if(st&&st.torch===false&&quer) ok=false; }catch(e){ ok=false; }
-  if(ok){ camLig=quer; $('bTorch').innerText=camLig?'Lanterna ligada':'Lanterna'; }
-  else{ camLig=false; $('bTorch').innerText='Lanterna'; camCor('err','Lanterna indisponível neste celular ou navegador'); clearTimeout(camTc); camTc=setTimeout(()=>camCor(),3000); }
+  if(ok){ camLig=quer; $('bTorch').classList.toggle('on',camLig); }
+  else{ camLig=false; $('bTorch').classList.remove('on'); camCor('err','Lanterna indisponível neste celular ou navegador'); clearTimeout(camTc); camTc=setTimeout(()=>camCor(),3000); }
 }
-function camFechar(){clearInterval(camT);camT=null;camLig=false;clearTimeout(camTc);camCor();$('bTorch').hidden=true;$('camZ').hidden=true;if(camS){camS.getTracks().forEach(t=>t.stop());camS=null;}$('camV').srcObject=null;$('cam').hidden=true;if(camHist){camHist=false;histVolta();}}
+function camFechar(){clearInterval(camT);camT=null;camLig=false;clearTimeout(camTc);camCor();$('bTorch').classList.remove('on');$('bTorch').hidden=true;$('camZ').hidden=true;if(camS){camS.getTracks().forEach(t=>t.stop());camS=null;}$('camV').srcObject=null;$('cam').hidden=true;if(camHist){camHist=false;histVolta();}}
 
 // ---------- Tela ----------
 const art=s=>/^parada/.test(s)?'da':'do';
