@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roteirizador v27</title>
+<title>Roteirizador v28</title>
 <meta name="theme-color" content="#131921">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -300,6 +300,10 @@ function desfazer(c){
 function registrar(c,r,na,conf){dia.log.unshift({t:Date.now(),c,r,na,conf:!!conf}); if(dia.log.length>400) dia.log.length=400; salvar(); render();}
 
 // ---------- Câmera (BarcodeDetector, onde existir) ----------
+// Botão "voltar" do celular: fecha a câmera / as configurações em vez de sair do app
+let camHist=false, cfgHist=false, ign=0;
+const histPush=()=>{try{history.pushState({r:1},'');return true;}catch(e){return false;}};
+const histVolta=()=>{ign++; try{history.back();}catch(e){ign--;}};
 let camS=null, camT=null, camN=0, camOcup=false, camCv=null, camLig=false;
 // Área da faixa (máscara) em pixels do vídeo, levando em conta o recorte do object-fit:cover
 function camCorte(v){
@@ -320,6 +324,7 @@ async function camAbrir(){
     try{ if(cp.focusMode&&cp.focusMode.includes('continuous')) await tr.applyConstraints({advanced:[{focusMode:'continuous'}]}); }catch(e){}
     camLig=false; $('bTorch').innerText='Lanterna'; $('bTorch').hidden=!cp.torch;
     const v=$('camV'); v.srcObject=camS; await v.play(); $('cam').hidden=false; try{localStorage.removeItem(LS+'camtry');}catch(e){}
+    if(!camHist) camHist=histPush();
     camN=0; camOcup=false;
     camT=setInterval(async()=>{
       if(camOcup) return; camOcup=true;
@@ -338,7 +343,7 @@ async function camLanterna(){
   try{await t.applyConstraints({advanced:[{torch:camLig}]});}catch(e){camLig=!camLig;}
   $('bTorch').innerText=camLig?'Lanterna ligada':'Lanterna';
 }
-function camFechar(){clearInterval(camT);camT=null;camLig=false;$('bTorch').hidden=true;if(camS){camS.getTracks().forEach(t=>t.stop());camS=null;}$('camV').srcObject=null;$('cam').hidden=true;}
+function camFechar(){clearInterval(camT);camT=null;camLig=false;$('bTorch').hidden=true;if(camS){camS.getTracks().forEach(t=>t.stop());camS=null;}$('camV').srcObject=null;$('cam').hidden=true;if(camHist){camHist=false;histVolta();}}
 
 // ---------- Tela ----------
 const art=s=>/^parada/.test(s)?'da':'do';
@@ -402,6 +407,7 @@ function aba(a){
 }
 function cfgToggle(){
   const abrir=$('pcfg').hidden;
+  if(abrir){ if(!cfgHist) cfgHist=histPush(); } else if(cfgHist){ cfgHist=false; histVolta(); }
   $('pcfg').hidden=!abrir; $('nav').hidden=abrir; $('bCfg').innerText=abrir?'Voltar':'Configurações';
   if(abrir){$('op').hidden=true;$('da').hidden=true;} else aba(abaAtual);
   window.scrollTo(0,0);
@@ -433,6 +439,11 @@ function ligar(){
   inp.addEventListener('input',()=>{clearTimeout(tmr);tmr=setTimeout(()=>{if(/^\s*(TBR)?\d{9}(\d{3})?\s*$/i.test(inp.value)) leu();},300);});
   ['mEnd','mBai','mCep','mCoo'].forEach(i=>$(i).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();buscarManual();}}));
   ['pointerdown','keydown','input'].forEach(ev=>document.addEventListener(ev,()=>{if(atual&&atual.auto) idleStart();},true)); window.addEventListener('scroll',()=>{if(atual&&atual.auto) idleStart();},{passive:true});
+  window.addEventListener('popstate',()=>{
+    if(ign>0){ign--;return;}
+    if(!$('cam').hidden){camHist=false;camFechar();return;}
+    if(!$('pcfg').hidden){cfgHist=false;cfgToggle();}
+  });
   $('bCfg').onclick=cfgToggle; $('tOp').onclick=()=>aba('op'); $('tDa').onclick=()=>aba('da');
   $('bAddr').onclick=()=>{addrAbrir($('addr').hidden); if(!$('addr').hidden) $('mEnd').focus();};
   $('bBusca').onclick=buscarManual; $('bOk').onclick=confirmar; $('bUndo').onclick=()=>atual&&desfazer(atual.c);
