@@ -109,7 +109,6 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
     <div class="st" id="micMsg" hidden></div>
     <div class="inw"><input type="text" id="mBai" placeholder="Bairro" autocomplete="off"><button class="mic" data-f="mBai" hidden aria-label="Falar o bairro" title="Falar o bairro"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12z"/></svg></button></div>
     <div class="inw"><input type="text" id="mCep" placeholder="CEP" inputmode="numeric" autocomplete="off"><button class="mic" data-f="mCep" hidden aria-label="Falar o CEP" title="Falar o CEP"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12z"/></svg></button></div>
-    <div class="inw"><input type="text" id="mCoo" placeholder="Coordenadas: -23.50, -47.45" autocomplete="off"><button class="mic" data-f="mCoo" hidden aria-label="Falar as coordenadas" title="Falar as coordenadas"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12z"/></svg></button></div>
     <button class="p" id="bBusca">Buscar rota</button>
     <button class="lk" id="bLimpEnd">Limpar campos</button>
   </div>
@@ -133,12 +132,20 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
 
 <main id="da" hidden>
   <div id="dtDia" style="font-size:16px;margin-bottom:14px"></div>
+  <button class="p" id="bSync" hidden>Atualizar rotas do dia</button>
+  <div class="st" id="stSync"></div>
   <label>Planilha de rotas do dia (.xls ou .xlsx)</label>
   <input type="file" id="fRotas" hidden accept="application/*,text/*,.xls,.xlsx,.csv">
   <input type="file" id="fRotas2" hidden>
   <button class="p" id="bArq">Escolher planilha</button>
   <div style="margin-top:10px"><button class="lk" id="bArq2">Não achou o arquivo? Mostrar todos os tipos</button></div>
   <div class="st" id="stRotas"></div>
+  <div style="margin-top:10px"><button class="lk" id="bLink">Link online da planilha ▸</button></div>
+  <div id="linkBox" hidden>
+    <input type="url" id="cfgUrl" placeholder="https://… (link do script ou do arquivo .xlsx)" autocomplete="off">
+    <button id="bUrlOk" style="width:100%;margin-top:6px">Salvar e atualizar</button>
+    <div class="st" id="stUrl"></div>
+  </div>
   <button id="bLimp" style="width:100%;margin-top:18px;color:var(--red)" hidden>Limpar dados da planilha</button>
 </main>
 
@@ -255,13 +262,41 @@ const salvar=()=>sv('dia',dia);
 const cfgSalvar=()=>sv('cfg',cfg);
 
 // ---------- Planilha de rotas ----------
-async function impRotas(f){
+async function impBuffer(buf,nome){
   chk(); if(typeof XLSX==='undefined') throw new Error('biblioteca de planilhas não carregada (sem internet?)');
-  const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
+  const wb=XLSX.read(buf,{type:'array'});
   const {rotas,pk,np,pp}=parseRotas(wb.SheetNames.map(n=>({nome:n,rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''})})));
-  if(!np){$('stRotas').innerText='Nenhuma rota reconhecida. Confira o formato.';return false;}
-  dia.rotas=rotas; dia.pk=pk; dia.pp=pp; dia.np=np; salvar(); render(); return true;
+  if(!np){$('stRotas').innerText=`Nenhuma rota reconhecida (o arquivo tem ${wb.SheetNames.length} aba${wb.SheetNames.length>1?'s':''}). Confira o formato.`;return false;}
+  dia.rotas=rotas; dia.pk=pk; dia.pp=pp; dia.np=np; dia.arq={n:nome||'',a:wb.SheetNames.length,t:Date.now()}; salvar(); render(); return true;
 }
+const impRotas=async f=>impBuffer(await f.arrayBuffer(),f.name);
+
+// ---------- Planilha online (link fixo): baixa sozinha, sem escolher arquivo ----------
+let urlRemota='', sincAndando=false, sincTent=0;
+const urlAtiva=()=>String(cfg.url||urlRemota||'').trim();
+async function lerConfigRemota(){ try{const r=await fetch('config.json?_t='+Date.now(),{cache:'no-store'}); if(r.ok){const j=await r.json(); if(j&&j.planilhaUrl) urlRemota=String(j.planilhaUrl).trim();}}catch(e){} }
+async function sincronizar(manual){
+  const url=urlAtiva(); if(!url||sincAndando) return;
+  if(!manual&&Date.now()-sincTent<120000) return;
+  sincAndando=true; sincTent=Date.now(); $('bSync').disabled=true; $('stSync').innerText='Baixando as rotas…';
+  try{
+    chk();
+    if(/docs\.google\.com\/spreadsheets/i.test(url)) throw new Error('o Google não deixa o navegador ler Planilhas direto. Use o link do script da pasta (pasta-drive.gs).');
+    let r; try{ r=await fetch(url+(url.includes('?')?'&':'?')+'_t='+Date.now(),{cache:'no-store',redirect:'follow'}); }
+    catch(e){ throw new Error('sem internet ou o link não permite acesso pelo app.'); }
+    if(!r.ok) throw new Error('o servidor respondeu '+r.status+'.');
+    let buf,nome='planilha';
+    if((r.headers.get('content-type')||'').includes('json')){
+      const j=await r.json(); if(j.erro) throw new Error(j.erro);
+      buf=Uint8Array.from(atob(j.b64),c=>c.charCodeAt(0)).buffer; nome=j.nome||nome;
+    } else buf=await r.arrayBuffer();
+    if(await impBuffer(buf,nome)){ $('stSync').innerText='Atualizado às '+hhmm(Date.now())+'.'; if(manual) aba('op'); }
+    else $('stSync').innerText='Baixou, mas não achei rotas no arquivo.';
+  }catch(e){ $('stSync').innerText='Não consegui baixar: '+e.message; }
+  finally{ sincAndando=false; $('bSync').disabled=false; }
+}
+// Automático: no dia novo (ou sem dados) baixa sozinho. Durante o dia só atualiza no botão, para não perder os NA já encaixados.
+const autoSync=()=>{ if(urlAtiva()&&dia&&!dia.np) sincronizar(false); };
 
 // ---------- Busca de endereço (só quando não há coordenadas) ----------
 let fila=Promise.resolve();
@@ -290,12 +325,11 @@ async function proc(raw){
   bip(220,.3); pintar(); $('mEnd').focus();
 }
 function buscarManual(){
-  const co=($('mCoo').value.match(/-?\d+[.,]\d+/g)||[]).map(x=>parseFloat(x.replace(',','.')));
   const addr=[$('mEnd').value.trim(),$('mBai').value.trim()].filter(Boolean).join(', ');
   marcaIni();
-  if(!addr&&co.length<2&&!$('mCep').value.trim()){alert('Informe endereço, CEP ou coordenadas.');return;}
+  if(!addr&&!$('mCep').value.trim()){alert('Informe o endereço ou o CEP.');return;}
   const c=(atual&&atual.sem)?atual.c:codigoDe($('cod').value.trim().length>=9?$('cod').value:'');   // sem código: só consulta
-  return rotear(c,co.length>=2?co[0]:null,co.length>=2?co[1]:null,$('mCep').value.replace(/\D/g,''),addr);
+  return rotear(c,null,null,$('mCep').value.replace(/\D/g,''),addr);
 }
 async function rotear(c,la,lo,cp,addr){
   const eraSem=!!(atual&&atual.sem&&atual.c===c);
@@ -351,9 +385,7 @@ function falaParse(t){
 }
 const DIG={zero:0,um:1,uma:1,dois:2,duas:2,três:3,tres:3,quatro:4,cinco:5,seis:6,sete:7,oito:8,nove:9};
 const soDig=t=>String(t).toLowerCase().replace(/[a-zç]+/g,w=>DIG[w]!=null?DIG[w]:' ').replace(/\D/g,'');
-// "menos vinte e três vírgula cinquenta" não dá certo; mas "menos 23 vírgula 50" → "-23,50"
-const coordFala=t=>String(t).toLowerCase().replace(/\bmenos\s*/g,'-').replace(/\b(v[ií]rgula|ponto)\b/g,',').replace(/-\s+/g,'-').replace(/\s*,\s*/g,',').trim();
-const MIC_DICA={mEnd:'diga: rua e número, bairro ___, CEP ___',mBai:'diga o bairro',mCep:'diga os números do CEP',mCoo:'diga as coordenadas (ex.: menos 23 vírgula 50, menos 47 vírgula 45)'};
+const MIC_DICA={mEnd:'diga: rua e número, bairro ___, CEP ___',mBai:'diga o bairro',mCep:'diga os números do CEP'};
 function micToggle(btn){
   if(ouvindo){ if(rec) rec.stop(); return; }
   const f=btn.dataset.f; novoEnd(); if(f==='mEnd') limparEnd(); else $(f).value='';
@@ -364,7 +396,6 @@ function micToggle(btn){
     texto=Array.from(e.results).map(r=>r[0].transcript).join(' ');
     if(f==='mEnd'){const p=falaParse(texto); $('mEnd').value=p.end; $('mBai').value=p.bai; $('mCep').value=p.cep;}
     else if(f==='mCep') $(f).value=soDig(texto);
-    else if(f==='mCoo') $(f).value=coordFala(texto);
     else $(f).value=texto.trim().replace(/[\s,.]+$/,'');
   };
   rec.onerror=e=>{erro=e.error||'erro';};
@@ -474,7 +505,8 @@ function contaRotas(){const n=Object.keys(dia.rotas),cx=n.filter(x=>/^CX/i.test(
 function fmtT(ms){const s=Math.round(ms/1000); if(s<60) return s+' s'; const m=Math.floor(s/60); return m+' min '+String(s%60).padStart(2,'0')+' s';}
 function statsNA(){const tm=Object.keys(dia.naf).map(c=>(dia.nap[c]||{}).d).filter(d=>d!=null), tot=tm.reduce((a,b)=>a+b,0); return {n:Object.keys(dia.naf).length,nt:tm.length,tot,med:tm.length?tot/tm.length:null};}
 function render(){
-  if(!dia) return; {const q=contaRotas(); $('stRotas').innerHTML=dia.np?`${q.t} rotas e ${dia.np} pacotes carregados.<br><b>${q.cx} rotas CX</b> · <b>${q.mx} rotas MX</b>${q.ou?` · ${q.ou} outras`:''}`:'Nenhuma planilha aberta hoje.';}
+  if(!dia) return; {const q=contaRotas(); $('stRotas').innerHTML=dia.np?`${q.t} rotas e ${dia.np} pacotes carregados.<br><b>${q.cx} rotas CX</b> · <b>${q.mx} rotas MX</b>${q.ou?` · ${q.ou} outras`:''}${dia.arq?`<br><span class="mut">Arquivo: ${esc(dia.arq.n||'–')} · ${dia.arq.a} aba${dia.arq.a>1?'s':''} no arquivo</span>`:''}${dia.arq&&dia.arq.a===1&&q.t<=1?'<br><b style="color:var(--red)">O arquivo veio com só 1 aba. Se deveria ter mais, o celular converteu o arquivo ao escolher. Use “Atualizar rotas do dia” (link online) ou envie o .xlsx completo.</b>':''}`:'Nenhuma planilha aberta hoje.';}
+  $('bSync').hidden=!urlAtiva();
   $('nHist').innerText=dia.log.length; $('bLimp').hidden=!dia.np; $('dtDia').innerText=dataExt();
   $('hist').innerHTML=dia.log.slice(0,100).map(l=>`<div class="h"><span>${hhmm(l.t)} ${esc(l.c)}</span><b>${esc(l.r)}${l.na?' · NA':''}</b></div>`).join('');
   $('cidLista').innerHTML=cfg.cids.map((c,i)=>`<div class="h"><span>${esc(c)}</span><button class="lk" data-d="${i}">remover</button></div>`).join('');
@@ -514,7 +546,7 @@ function cfgToggle(){
   if(abrir){$('op').hidden=true;$('da').hidden=true;} else aba(abaAtual);
   window.scrollTo(0,0);
 }
-const CAMPOS=['mEnd','mBai','mCep','mCoo'];
+const CAMPOS=['mEnd','mBai','mCep'];
 const limparEnd=()=>CAMPOS.forEach(i=>$(i).value='');
 // Cronômetro do pacote: começa na primeira ação (digitar, falar, buscar) e termina em "Confirmar"
 let tIni=null;
@@ -562,6 +594,9 @@ function ligar(){
   $('bTbr').onclick=tbrToggle; $('bLimpEnd').onclick=()=>{limparEnd();tIni=null;micMsg('');if(atual&&!atual.ok){atual=null;pintar();}};
   if(SR) document.querySelectorAll('button.mic').forEach(b=>{b.hidden=false; b.onclick=()=>micToggle(b);});
   $('bBusca').onclick=buscarManual; $('bOk').onclick=confirmar; $('bUndo').onclick=()=>atual&&desfazer(atual.c);
+  $('bSync').onclick=()=>sincronizar(true);
+  $('bLink').onclick=()=>{const v=$('linkBox').hidden; $('linkBox').hidden=!v; $('bLink').innerText='Link online da planilha '+(v?'▾':'▸'); $('cfgUrl').value=cfg.url||''; $('stUrl').innerText=urlRemota&&!cfg.url?'Em uso o link padrão da empresa (config.json). Preencha só para trocar.':'';};
+  $('bUrlOk').onclick=()=>{cfg.url=$('cfgUrl').value.trim(); cfgSalvar(); render(); if(urlAtiva()) sincronizar(true); else $('stUrl').innerText='Link removido.';};
   $('bAddCid').onclick=addCid; $('bExp').onclick=exportar; $('bLimp').onclick=limparPlan; $('bZer').onclick=zerar;
   $('cfgLeitor').onchange=e=>{cfg.leitor=e.target.checked;cfgSalvar();aplicarTeclado();};
   $('alts').onclick=e=>{const b=e.target.closest('button[data-r]'); if(b) escolher(b.dataset.r);};
@@ -582,7 +617,10 @@ async function boot(){
   await carregar();
   dia=migra(ld('dia',null)); cfg=Object.assign(cfg,ld('cfg',{})); geo=ld('geo',{});
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
-  ligar(); aplicarTeclado(); chk(); foco(); setInterval(chk,30000); pwa();
+  ligar(); aplicarTeclado(); chk(); foco(); pwa();
+  await lerConfigRemota(); render(); autoSync();
+  setInterval(()=>{chk();autoSync();},30000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){chk();autoSync();}});
 }
 window.addEventListener('load',boot);
 </script>
