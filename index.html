@@ -31,6 +31,17 @@ label{display:block;font-weight:700;font-size:14px;margin:16px 0 4px}
 #pcfg>label:first-child,#da>label{margin-top:0}
 label.chk{display:flex;gap:8px;align-items:center;font-weight:400;margin:16px 0 0}
 .links{display:flex;gap:18px;align-items:center}
+.dd{position:relative}
+.dd>button{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;margin-top:4px}
+.dd>button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dd>button i{font-style:normal;color:var(--mut);transition:transform .15s}
+.dd>button[aria-expanded=true]{border-color:var(--or);box-shadow:0 0 0 3px rgba(255,153,0,.3)}
+.dd>button[aria-expanded=true] i{transform:rotate(180deg)}
+#ibgeLista{position:absolute;left:0;right:0;top:100%;margin-top:6px;z-index:5;max-height:260px;overflow:auto;background:#fff;border:1px solid #888C8C;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.18);padding:4px 0}
+#ibgeLista label.chk{margin:0;padding:12px 14px;cursor:pointer;font-size:15px}
+#ibgeLista label.chk:hover{background:#F7F8F8}
+#ibgeLista input{width:18px;height:18px;margin:0;flex:none}
+#ibgeLista .vz{padding:12px 14px;color:var(--mut)}
 #addr button{width:100%;margin-top:6px}
 #addr button.lk{width:auto;margin-top:2px}
 .inw{position:relative}
@@ -70,7 +81,7 @@ a{color:var(--teal)}
 .h>span:last-child{white-space:nowrap}
 .row{display:flex;gap:8px;margin-top:12px}.row button{flex:1}.row input{margin:0;flex:2}
 details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summary{font-weight:700;cursor:pointer}
-#bArq{width:100%;margin-top:4px}
+#bArq,#bIbgeArq{width:100%;margin-top:4px}
 #rsm{margin-top:32px}
 #bRes{color:var(--mut);font-size:13px;padding:0}
 #resumo{margin-top:6px;font-size:13px;color:var(--mut)}
@@ -122,12 +133,13 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
 <header><b>Roteirizador</b><button class="lk" id="bCfg">Configurações</button></header>
 <section id="pcfg" hidden>
   <label>Cidades para busca de endereço</label>
-  <div id="cidLista"></div>
-  <div class="row"><input type="text" id="cidNova" placeholder="Ex.: Itu, SP"><button id="bAddCid">Adicionar</button></div>
-  <label>Cidades com base de endereços do IBGE</label>
-  <div id="ibgeLista"></div>
+  <div class="dd" id="ddCid">
+    <button type="button" id="ddBtn" aria-haspopup="true" aria-expanded="false"><span id="ddTxt"></span><i aria-hidden="true">▾</i></button>
+    <div id="ibgeLista" hidden></div>
+  </div>
   <label>Outra cidade (CSV do IBGE)</label>
-  <input type="file" id="ibgeArq" accept=".csv" multiple>
+  <button id="bIbgeArq">Escolher CSV</button>
+  <input type="file" id="ibgeArq" accept=".csv" multiple hidden>
   <div id="ibgeInfo"></div>
   <label class="chk"><input type="checkbox" id="cfgLeitor"> Uso leitor de código (não abrir o teclado)</label>
   <label class="chk"><input type="checkbox" id="cfgAuto"> Buscar a rota sozinho quando parar de digitar</label>
@@ -303,7 +315,7 @@ function sv(k,v){mem[k]=v; idbOp('readwrite',s=>s.put(v,k)).catch(()=>{try{local
 const hoje=()=>{const d=new Date();return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;};
 const novoDia=()=>({v:VER,data:hoje(),rotas:{},pk:{},pp:{},np:0,naf:{},nap:{},log:[]});
 const migra=d=>{if(!d||typeof d!=='object')return null;d.rotas=d.rotas||{};d.pk=d.pk||{};d.pp=d.pp||{};d.naf=d.naf||{};d.nap=d.nap||{};d.log=d.log||[];d.np=d.np||0;d.v=VER;return d;};
-let dia=null, cfg={cids:['Sorocaba, SP','Votorantim, SP'],leitor:false}, geo={}, atual=null, ult={c:'',t:0};
+let dia=null, cfg={leitor:false}, geo={}, atual=null, ult={c:'',t:0};
 function chk(){ if(!dia||dia.data!==hoje()){dia=novoDia();atual=null;salvar();pintar();} render(); }
 const salvar=()=>sv('dia',dia);
 const cfgSalvar=()=>sv('cfg',cfg);
@@ -409,16 +421,31 @@ function carregaCidade(n){ const [arq,v]=CIDADES[n]; if(window[v]) return Promis
   return baseP[n]||(baseP[n]=new Promise(ok=>{const e=document.createElement('script'); e.src=arq; e.onload=()=>{ALL=null;ok();}; e.onerror=()=>{delete baseP[n];e.remove();ok();}; document.head.appendChild(e);})); }
 const carregaBase=()=>Promise.all(marcadas().map(carregaCidade));
 const faltaBase=()=>marcadas().filter(n=>!window[CIDADES[n][1]]);
+const nomeCid=n=>n.replace(/_/g,' ').toLowerCase().split(/\s+/).map((w,i)=>i&&/^(d[aeo]s?|e)$/.test(w)?w:w.charAt(0).toUpperCase()+w.slice(1)).join(' ');
+const nomesCid=()=>[...Object.keys(CIDADES),...Object.keys(extras).filter(n=>!CIDADES[n])];
+const extraOn=n=>!(cfg.ibgeOff||[]).includes(n);
+const ativas=()=>nomesCid().filter(n=>CIDADES[n]?marcadas().includes(n):extraOn(n));
+function ddTexto(){ const a=ativas().map(nomeCid); $('ddTxt').textContent=!a.length?'Selecione as cidades':a.length<=2?a.join(', '):a.length+' cidades selecionadas'; }
+function ddAbrir(v){ $('ibgeLista').hidden=!v; $('ddBtn').setAttribute('aria-expanded',v?'true':'false'); }
 function listaIBGE(){
-  $('ibgeLista').innerHTML=Object.keys(CIDADES).map(n=>`<label class="chk"><input type="checkbox" value="${n}"${marcadas().includes(n)?' checked':''}> ${n}</label>`).join('');
-  $('ibgeLista').onchange=()=>{ cfg.ibge=[...$('ibgeLista').querySelectorAll('input:checked')].map(i=>i.value); ALL=null; cfgSalvar(); carregaBase(); };
+  const on=ativas(), N=nomesCid();
+  $('ibgeLista').innerHTML=N.length?N.map(n=>`<label class="chk"><input type="checkbox" value="${esc(n)}"${on.includes(n)?' checked':''}> ${esc(nomeCid(n))}</label>`).join(''):'<div class="vz">Nenhuma cidade cadastrada.</div>';
+  ddTexto();
+}
+function ddLigar(){
+  $('ddBtn').onclick=()=>ddAbrir($('ibgeLista').hidden);
+  document.addEventListener('click',e=>{ if(!$('ibgeLista').hidden&&!$('ddCid').contains(e.target)) ddAbrir(false); });
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape') ddAbrir(false); });
+  $('ibgeLista').onchange=()=>{ const m=[...$('ibgeLista').querySelectorAll('input:checked')].map(i=>i.value);
+    cfg.ibge=m.filter(n=>CIDADES[n]); cfg.ibgeOff=Object.keys(extras).filter(n=>!CIDADES[n]&&!m.includes(n));
+    ALL=null; cfgSalvar(); ddTexto(); carregaBase(); };
 }
 // cidades importadas pelo usuário: guardadas no aparelho (IndexedDB) e somadas à base do enderecos.js
 let extras={}, ALL=null, extrasP=null;
 const infoIBGE=t=>{const n=Object.keys(extras); $('ibgeInfo').textContent=t||(n.length?'Importadas: '+n.join(', '):'Nenhuma cidade importada.');};
-const lerExtras=()=>extrasP||(extrasP=idbOp('readonly',s=>s.get('ibge')).then(v=>{extras=v||{};ALL=null;infoIBGE();}).catch(()=>{}));
+const lerExtras=()=>extrasP||(extrasP=idbOp('readonly',s=>s.get('ibge')).then(v=>{extras=v||{};ALL=null;infoIBGE();listaIBGE();}).catch(()=>{}));
 function baseTotal(){
-  if(ALL) return ALL; const m=marcadas(), F=[...m.map(n=>window[CIDADES[n][1]]),...Object.keys(extras).filter(n=>!m.includes(n)).map(n=>extras[n])].filter(Boolean); if(!F.length) return null;
+  if(ALL) return ALL; const m=marcadas(), F=[...m.map(n=>window[CIDADES[n][1]]),...Object.keys(extras).filter(n=>!CIDADES[n]&&extraOn(n)).map(n=>extras[n])].filter(Boolean); if(!F.length) return null;
   const T={}; for(const B of F) for(const k in B) T[k]=T[k]?T[k].concat(B[k]):B[k]; return ALL=T;
 }
 async function lerCSV(f){
@@ -437,7 +464,7 @@ async function importarIBGE(files){
   await lerExtras();
   for(const f of files){ const nome=f.name.replace(/\.csv$/i,'').replace(/^\d+_/,'');
     try{ infoIBGE('Lendo '+nome+'… aguarde.'); const novo=Object.assign({},extras,{[nome]:await lerCSV(f)});
-      await idbOp('readwrite',s=>s.put(novo,'ibge')); extras=novo; ALL=null; infoIBGE(); }
+      await idbOp('readwrite',s=>s.put(novo,'ibge')); extras=novo; ALL=null; cfg.ibgeOff=(cfg.ibgeOff||[]).filter(x=>x!==nome); cfgSalvar(); infoIBGE(); listaIBGE(); }
     catch(e){ alert('Não consegui importar '+f.name+': '+(e&&e.message||e)); infoIBGE(); } }
 }
 // mesmo nome de rua em lugares diferentes: fica com o que está perto das paradas de hoje
@@ -462,7 +489,7 @@ async function geocodificar(addr,cp){
   const key=(addr+'|'+cp).toLowerCase(); if(geo[key]) return geo[key];
   if(navigator.onLine===false) return null;                  // sem internet: falha na hora (antes eram ~5 s de tentativas)
   const dep=(Object.values(dia.rotas)[0]||{p:[]}).p[0], qs=[];
-  const temCidade=cfg.cids.some(c=>nrm(addr).includes(nrm(c.split(',')[0]).trim())), cids=temCidade?['']:cfg.cids.map(c=>', '+c);
+  const cb=ativas().map(nomeCid), temCidade=cb.some(c=>nrm(addr).includes(nrm(c))), cids=(temCidade||!cb.length)?['']:cb.map(c=>', '+c);
   const sn=addr.replace(/[,\s-]*(n[ºo°]?\s*)?\d+.*$/i,'').trim();
   if(addr) cids.forEach(c=>qs.push(addr+c)); if(sn&&sn!==addr) cids.forEach(c=>qs.push(sn+c));
   if(cp.length===8) qs.push(cp.slice(0,5)+'-'+cp.slice(5)+', Brasil');
@@ -945,7 +972,6 @@ function render(){
   $('nHist').innerText=dia.log.length; $('bLimp').hidden=!dia.np; $('dtDia').innerText=dataExt();
   $('hist').innerHTML=dia.log.slice(0,100).map(l=>`<div class="h"><span>${hhmm(l.t)} ${esc(l.c)}</span><b>${esc(l.r)}${l.na?' · NA':''}</b></div>`).join('');
   listaIBGE();
-  $('cidLista').innerHTML=cfg.cids.map((c,i)=>`<div class="h"><span>${esc(c)}</span><button class="lk" data-d="${i}">remover</button></div>`).join('');
   $('cfgLeitor').checked=!!cfg.leitor; $('cfgAuto').checked=cfg.auto!==false; renderResumo();
 }
 function renderResumo(){
@@ -989,8 +1015,6 @@ let tIni=null;
 const marcaIni=()=>{if(tIni==null) tIni=Date.now();};
 // Ao começar um novo endereço, some a tela do NA anterior
 function novoEnd(){marcaIni(); if(atual&&atual.ok){atual=null;clearTimeout(tIdle);pintar();}}
-function addCid(){const v=$('cidNova').value.trim(); if(v&&!cfg.cids.includes(v)){cfg.cids.push(v);cfgSalvar();} $('cidNova').value=''; render();}
-function delCid(i){if(cfg.cids.length>1){cfg.cids.splice(i,1);cfgSalvar();render();}else alert('Mantenha ao menos uma cidade.');}
 const aplicarTeclado=()=>{$('cod').inputMode=cfg.leitor?'none':'numeric';};
 function exportar(){
   const lim=v=>String(v||'').replace(/[;\r\n]+/g,' ');
@@ -1016,7 +1040,7 @@ function pwa(){
 
 // ---------- Ligações e início ----------
 function ligar(){
-  lerExtras(); $('ibgeArq').onchange=e=>{const f=[...e.target.files]; e.target.value=''; importarIBGE(f);};
+  ddLigar(); $('bIbgeArq').onclick=()=>$('ibgeArq').click(); lerExtras(); $('ibgeArq').onchange=e=>{const f=[...e.target.files]; e.target.value=''; importarIBGE(f);};
   const inp=$('cod'); let tmr;
   const leu=()=>{const v=inp.value; inp.value=''; if(/\d{9}/.test(v)) proc(v);};
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(tmr);leu();}});
@@ -1040,12 +1064,11 @@ function ligar(){
   $('bSync').onclick=()=>sincronizar(true); mapaLigar();
   $('bLink').onclick=()=>{const v=$('linkBox').hidden; $('linkBox').hidden=!v; $('bLink').innerText='Link online da planilha '+(v?'▾':'▸'); $('cfgUrl').value=cfg.url||''; $('stUrl').innerText=urlRemota&&!cfg.url?'Em uso o link padrão da empresa (config.json). Preencha só para trocar.':'';};
   $('bUrlOk').onclick=()=>{cfg.url=$('cfgUrl').value.trim(); cfgSalvar(); render(); if(urlAtiva()) sincronizar(true); else $('stUrl').innerText='Link removido.';};
-  $('bAddCid').onclick=addCid; $('bExp').onclick=exportar; $('bLimp').onclick=limparPlan; $('bZer').onclick=zerar;
+  $('bExp').onclick=exportar; $('bLimp').onclick=limparPlan; $('bZer').onclick=zerar;
   $('cfgLeitor').onchange=e=>{cfg.leitor=e.target.checked;cfgSalvar();aplicarTeclado();};
   $('cfgAuto').onchange=e=>{cfg.auto=e.target.checked;cfgSalvar();};
   $('alts').onclick=e=>{const b=e.target.closest('button[data-r]'); if(b) escolher(b.dataset.r);};
   $('resumo').onclick=e=>{const b=e.target.closest('button[data-u]'); if(b) desfazer(b.dataset.u); const m=e.target.closest('button[data-m]'); if(m) abrirMapaVer(m.dataset.m);};
-  $('cidLista').onclick=e=>{const b=e.target.closest('button[data-d]'); if(b) delCid(+b.dataset.d);};
   $('bArq').onclick=()=>$('fRotas').click(); $('bArq2').onclick=()=>$('fRotas2').click();
   ['fRotas','fRotas2'].forEach(id=>$(id).addEventListener('change',e=>{const f=e.target.files[0]; if(!f) return; $('stRotas').innerText='Lendo '+f.name+'…';
     impRotas(f).then(ok=>{if(ok) aba('op');}).catch(x=>$('stRotas').innerText='Não consegui ler o arquivo: '+x.message).finally(()=>{e.target.value='';});}));
