@@ -191,6 +191,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
 <main id="da" hidden>
   <div id="dtDia" style="font-size:16px;margin-bottom:14px"></div>
   <button class="p" id="bSync" hidden>Atualizar rotas do dia</button>
+  <div class="st" id="stPasta"></div>
   <div class="st" id="stSync"></div>
   <label>Planilha de rotas do dia (.xls ou .xlsx)</label>
   <input type="file" id="fRotas" hidden accept="application/*,text/*,.xls,.xlsx,.csv">
@@ -198,11 +199,12 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
   <button class="p" id="bArq">Escolher planilha</button>
   <div style="margin-top:10px"><button class="lk" id="bArq2">Não achou o arquivo? Mostrar todos os tipos</button></div>
   <div class="st" id="stRotas"></div>
-  <div style="margin-top:10px"><button class="lk" id="bLink">Link online da planilha ▸</button></div>
+  <div style="margin-top:10px"><button class="lk" id="bLink">Importação automática (pasta do Drive) ▸</button></div>
   <div id="linkBox" hidden>
-    <input type="url" id="cfgUrl" placeholder="https://… (link do script ou do arquivo .xlsx)" autocomplete="off">
-    <button id="bUrlOk" style="width:100%;margin-top:6px">Salvar e atualizar</button>
+    <input type="url" id="cfgUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+    <button id="bUrlOk" style="width:100%;margin-top:6px">Salvar</button>
     <div class="st" id="stUrl"></div>
+    <div class="st">Cole o link do script da pasta (pasta-drive.gs). Ao tocar em “Atualizar rotas do dia”, o app baixa o arquivo da pasta cujo nome tem a data de hoje. Você também pode escolher a planilha manualmente acima.</div>
   </div>
   <button id="bLimp" style="width:100%;margin-top:18px;color:var(--red)" hidden>Limpar dados da planilha</button>
 </main>
@@ -313,6 +315,7 @@ function sv(k,v){mem[k]=v; idbOp('readwrite',s=>s.put(v,k)).catch(()=>{try{local
 // Estado
 // =====================================================================
 const hoje=()=>{const d=new Date();return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;};
+const dataISO=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const novoDia=()=>({v:VER,data:hoje(),rotas:{},pk:{},pp:{},np:0,naf:{},nap:{},log:[]});
 const migra=d=>{if(!d||typeof d!=='object')return null;d.rotas=d.rotas||{};d.pk=d.pk||{};d.pp=d.pp||{};d.naf=d.naf||{};d.nap=d.nap||{};d.log=d.log||[];d.np=d.np||0;d.v=VER;return d;};
 let dia=null, cfg={leitor:false}, geo={}, atual=null, ult={c:'',t:0};
@@ -331,17 +334,19 @@ async function impBuffer(buf,nome){
 const impRotas=async f=>impBuffer(await f.arrayBuffer(),f.name);
 
 // ---------- Planilha online (link fixo): baixa sozinha, sem escolher arquivo ----------
-let urlRemota='', sincAndando=false, sincTent=0;
+const LINK_PADRAO='https://script.google.com/macros/s/AKfycbwS9K-N3sjr4B4btfbRbZg-LNgLKHwdZprXxj0bIRwI82oLCWyZlqc88_ygEBD2nAS_/exec';   // link do script da pasta do Drive: vale para todos os aparelhos (config.json pode trocar)
+let urlRemota=LINK_PADRAO, sincAndando=false, sincTent=0;
 const urlAtiva=()=>String(cfg.url||urlRemota||'').trim();
 async function lerConfigRemota(){ try{const r=await fetch('config.json?_t='+Date.now(),{cache:'no-store'}); if(r.ok){const j=await r.json(); if(j&&j.planilhaUrl) urlRemota=String(j.planilhaUrl).trim();}}catch(e){} }
 async function sincronizar(manual){
   const url=urlAtiva(); if(!url||sincAndando) return;
   if(!manual&&Date.now()-sincTent<120000) return;
-  sincAndando=true; sincTent=Date.now(); $('bSync').disabled=true; $('stSync').innerText='Baixando as rotas…';
+  sincAndando=true; sincTent=Date.now(); $('bSync').disabled=true; $('stSync').innerText='Buscando a planilha de '+dataISO().split('-').reverse().join('/')+'…';
   try{
     chk();
     if(/docs\.google\.com\/spreadsheets/i.test(url)) throw new Error('o Google não deixa o navegador ler Planilhas direto. Use o link do script da pasta (pasta-drive.gs).');
-    let r; try{ r=await fetch(url+(url.includes('?')?'&':'?')+'_t='+Date.now(),{cache:'no-store',redirect:'follow'}); }
+    const ds=/script\.google(usercontent)?\.com\/macros\//i.test(url)?'data='+dataISO()+'&':'';   // o script da pasta escolhe o arquivo cujo nome tem a data de hoje
+    let r; try{ r=await fetch(url+(url.includes('?')?'&':'?')+ds+'_t='+Date.now(),{cache:'no-store',redirect:'follow'}); }
     catch(e){ throw new Error('sem internet ou o link não permite acesso pelo app.'); }
     if(!r.ok) throw new Error('o servidor respondeu '+r.status+'.');
     let buf,nome='planilha';
@@ -349,13 +354,22 @@ async function sincronizar(manual){
       const j=await r.json(); if(j.erro) throw new Error(j.erro);
       buf=Uint8Array.from(atob(j.b64),c=>c.charCodeAt(0)).buffer; nome=j.nome||nome;
     } else buf=await r.arrayBuffer();
-    if(await impBuffer(buf,nome)){ $('stSync').innerText='Atualizado às '+hhmm(Date.now())+'.'; if(manual) aba('op'); }
+    if(await impBuffer(buf,nome)){ $('stSync').innerText='Atualizado às '+hhmm(Date.now())+(dia.arq&&dia.arq.n?' · '+dia.arq.n:'')+'.'; infoT=0; infoPasta(); }
     else $('stSync').innerText='Baixou, mas não achei rotas no arquivo.';
   }catch(e){ $('stSync').innerText='Não consegui baixar: '+e.message; }
   finally{ sincAndando=false; $('bSync').disabled=false; }
 }
-// Automático: no dia novo (ou sem dados) baixa sozinho. Durante o dia só atualiza no botão, para não perder os NA já encaixados.
-const autoSync=()=>{ if(urlAtiva()&&dia&&!dia.np) sincronizar(false); };
+// Sem download automático: a planilha só é baixada ao tocar em "Atualizar rotas do dia".
+// Ao abrir a aba Dados o app só pergunta ao script qual arquivo está na pasta (não baixa nada) e mostra o nome e a data.
+let infoT=0;
+const fmtBR=iso=>iso?iso.split('-').reverse().join('/'):'';
+async function infoPasta(){
+  const url=urlAtiva(), el=$('stPasta'); if(!url||!/script\.google(usercontent)?\.com\/macros\//i.test(url)){ el.innerText=''; return; }
+  if(sincAndando||Date.now()-infoT<30000) return; infoT=Date.now();
+  try{ const r=await fetch(url+(url.includes('?')?'&':'?')+'info=1&data='+dataISO()+'&_t='+Date.now(),{cache:'no-store',redirect:'follow'});
+    const j=await r.json(); if(j.erro){ el.innerText='Pasta: '+j.erro; return; }
+    el.innerHTML='Arquivo na pasta: <b>'+esc(j.nome)+'</b> · data '+fmtBR(j.data)+(j.ehHoje?'':'<br><span style="color:var(--amb)">Ainda não há arquivo de hoje ('+fmtBR(dataISO())+'); este é o mais recente.</span>');
+  }catch(e){ el.innerText='Não consegui consultar a pasta (sem internet?).'; } }
 
 // ---------- Endereço pela própria planilha: rua + número → posição, na hora e sem internet ----------
 const STOP_END=new Set(['de','da','do','das','dos','e']), TIPO_END={r:'rua',av:'avenida',avn:'avenida',al:'alameda',tv:'travessa',trav:'travessa',est:'estrada',rod:'rodovia',pc:'praca',pca:'praca',vl:'viela'},
@@ -996,7 +1010,7 @@ let abaAtual='op';
 function aba(a){
   abaAtual=a;
   for(const [k,id,t] of [['op','op','tOp'],['da','da','tDa']]){$(id).hidden=a!==k;$(t).className=a===k?'on':'';}
-  if(a==='op') foco();
+  if(a==='op') foco(); else infoPasta();
 }
 // Foco: no computador vai para o endereço (ou TBR, se aberto); no celular não abre o teclado sozinho (dá para falar)
 function foco(){ if(!$('tbrBox').hidden) $('cod').focus(); else if(window.matchMedia&&matchMedia('(pointer:fine)').matches) $('mEnd').focus(); }
@@ -1062,8 +1076,8 @@ function ligar(){
   if(SR) document.querySelectorAll('button.mic').forEach(b=>{b.hidden=false; b.onclick=()=>micToggle(b);});
   $('bBusca').onclick=buscarManual; $('bOk').onclick=()=>confirmar(); $('bUndo').onclick=()=>atual&&desfazer(atual.c);
   $('bSync').onclick=()=>sincronizar(true); mapaLigar();
-  $('bLink').onclick=()=>{const v=$('linkBox').hidden; $('linkBox').hidden=!v; $('bLink').innerText='Link online da planilha '+(v?'▾':'▸'); $('cfgUrl').value=cfg.url||''; $('stUrl').innerText=urlRemota&&!cfg.url?'Em uso o link padrão da empresa (config.json). Preencha só para trocar.':'';};
-  $('bUrlOk').onclick=()=>{cfg.url=$('cfgUrl').value.trim(); cfgSalvar(); render(); if(urlAtiva()) sincronizar(true); else $('stUrl').innerText='Link removido.';};
+  $('bLink').onclick=()=>{const v=$('linkBox').hidden; $('linkBox').hidden=!v; $('bLink').innerText='Importação automática (pasta do Drive) '+(v?'▾':'▸'); $('cfgUrl').value=cfg.url||''; $('stUrl').innerText=urlRemota&&!cfg.url?'Em uso o link padrão da empresa (config.json). Preencha só para trocar.':'';};
+  $('bUrlOk').onclick=()=>{cfg.url=$('cfgUrl').value.trim(); cfgSalvar(); render(); infoT=0; if(urlAtiva()){ $('stUrl').innerText='Link salvo.'; infoPasta(); } else { $('stUrl').innerText='Link removido.'; $('stPasta').innerText=''; }};
   $('bExp').onclick=exportar; $('bLimp').onclick=limparPlan; $('bZer').onclick=zerar;
   $('cfgLeitor').onchange=e=>{cfg.leitor=e.target.checked;cfgSalvar();aplicarTeclado();};
   $('cfgAuto').onchange=e=>{cfg.auto=e.target.checked;cfgSalvar();};
@@ -1071,7 +1085,7 @@ function ligar(){
   $('resumo').onclick=e=>{const b=e.target.closest('button[data-u]'); if(b) desfazer(b.dataset.u); const m=e.target.closest('button[data-m]'); if(m) abrirMapaVer(m.dataset.m);};
   $('bArq').onclick=()=>$('fRotas').click(); $('bArq2').onclick=()=>$('fRotas2').click();
   ['fRotas','fRotas2'].forEach(id=>$(id).addEventListener('change',e=>{const f=e.target.files[0]; if(!f) return; $('stRotas').innerText='Lendo '+f.name+'…';
-    impRotas(f).then(ok=>{if(ok) aba('op');}).catch(x=>$('stRotas').innerText='Não consegui ler o arquivo: '+x.message).finally(()=>{e.target.value='';});}));
+    impRotas(f).catch(x=>$('stRotas').innerText='Não consegui ler o arquivo: '+x.message).finally(()=>{e.target.value='';});}));
   if('BarcodeDetector' in window&&navigator.mediaDevices){
     $('bCam').hidden=false;
     try{ if(localStorage.getItem(LS+'camtry')){ $('bCam').innerText='Câmera travou da última vez. Tentar de novo'; localStorage.removeItem(LS+'camtry'); } }catch(e){}
@@ -1085,9 +1099,9 @@ async function boot(){
   dia=migra(ld('dia',null)); cfg=Object.assign(cfg,ld('cfg',{})); geo=ld('geo',{});
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
   ligar(); aplicarTeclado(); chk(); foco(); pwa();
-  await lerConfigRemota(); render(); autoSync();
-  setInterval(()=>{chk();autoSync();},30000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){chk();autoSync();}});
+  await lerConfigRemota(); render();
+  setInterval(chk,30000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden) chk();});
 }
 window.addEventListener('load',boot);
 </script>
