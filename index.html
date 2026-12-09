@@ -124,6 +124,11 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
   <label>Cidades para busca de endereço</label>
   <div id="cidLista"></div>
   <div class="row"><input type="text" id="cidNova" placeholder="Ex.: Itu, SP"><button id="bAddCid">Adicionar</button></div>
+  <label>Cidades com base de endereços do IBGE</label>
+  <div id="ibgeLista"></div>
+  <label>Outra cidade (CSV do IBGE)</label>
+  <input type="file" id="ibgeArq" accept=".csv" multiple>
+  <div id="ibgeInfo"></div>
   <label class="chk"><input type="checkbox" id="cfgLeitor"> Uso leitor de código (não abrir o teclado)</label>
   <label class="chk"><input type="checkbox" id="cfgAuto"> Buscar a rota sozinho quando parar de digitar</label>
   <details><summary>Histórico (<span id="nHist">0</span>)</summary><div id="hist"></div></details>
@@ -346,7 +351,7 @@ const STOP_END=new Set(['de','da','do','das','dos','e']), TIPO_END={r:'rua',av:'
   COMPL_END=new Set(['casa','apto','apt','ap','apartamento','bloco','bl','fundos','esquina','lote','sobrado','loja']);
 const semAc=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 function parseEnd(a){                                         // "Rua Dr. João, 123" → {rua:'rua doutor joao', num:123}
-  const segs=semAc(a).split(',').map(x=>x.trim()); let s1=(segs[0]||'').replace(/\b(numero|num)\b\.?\s*|n[°º]\s*/g,' ').replace(/[^a-z0-9 ]/g,' ');
+  const segs=semAc(a).split(',').map(x=>x.trim()); while(segs.length>1&&!segs[0]) segs.shift();   /* ",275 RUA X" */ let s1=(segs[0]||'').replace(/\b(numero|num)\b\.?\s*|n[°º]\s*/g,' ').replace(/[^a-z0-9 ]/g,' ');
   const T=s1.split(/\s+/).filter(Boolean); let num=null, ni=-1;
   for(let i=0;i<T.length;i++){ if(!/^\d+$/.test(T[i])) continue; if(i>0&&TIPO_END[T[i-1]]!==undefined||(i>0&&['rua','avenida','alameda','travessa','estrada','rodovia','praca','viela'].includes(T[i-1]))){ if(['de','da','do'].includes(T[i+1])) continue; } ni=i; }
   let nome;
@@ -361,8 +366,8 @@ function lev(a,b,max){ if(Math.abs(a.length-b.length)>max) return max+1; let p=A
 const TIT_END=new Set(['rua','avenida','alameda','travessa','estrada','rodovia','praca','viela','doutor','doutora','professor','professora','engenheiro','coronel','capitao','general','presidente','senador','marechal','almirante','conselheiro','comendador','deputado','vereador','ministro','padre','santa','santo','tenente','sargento','major','comandante']);
 const nucleo=k=>k.split(' ').filter(t=>!TIT_END.has(t)).join(' ');
 let ixRef=null, ixNuc={}, ixLst=[];
-function achaRua(key){
-  const ix=dia.ix; if(ix[key]) return key;
+function achaRua(key,ix=dia.ix){
+  if(ix[key]) return key;
   if(ixRef!==ix){ ixRef=ix; ixNuc={}; ixLst=[]; for(const k of Object.keys(ix)){ const n=nucleo(k); if(n.length<4) continue; (ixNuc[n]=ixNuc[n]||[]).push(k); ixLst.push([n,k]); } }
   const pick=a=>{ if(a.length===1) return a[0]; const t=key.split(' ')[0], m=a.filter(k=>k.split(' ')[0]===t); return m.length===1?m[0]:null; };   // mesmo nome, tipos diferentes: usa o tipo digitado
   const n=nucleo(key); if(n.length<4) return null;
@@ -372,16 +377,80 @@ function achaRua(key){
   return (b&&bd<=max&&seg>bd)?pick(ixNuc[b]):null;
 }
 let LIM_N=60;                                                // sem vizinho dos dois lados: só vale se o número estiver a até 60 do mais próximo
+// descarta parada com coordenada incoerente com a numeração: longe demais da maioria dos 4 números mais próximos da mesma rua
+function coerentes(L){
+  return L.filter(q=>{ const v=[], vistos=new Set([q[0]]);
+    for(const o of L.slice().sort((x,y)=>Math.abs(x[0]-q[0])-Math.abs(y[0]-q[0]))){ if(vistos.has(o[0])) continue; vistos.add(o[0]); v.push(o); if(v.length===4) break; }
+    if(v.length<3) return true;                                // poucos números: não dá para julgar
+    const ruins=v.filter(o=>dist([q[1],q[2]],[o[1],o[2]])>0.3+Math.abs(o[0]-q[0])*0.002).length;
+    return ruins*2<=v.length; });
+}
 function geoLocal(addr){
   if(!dia||!dia.ix) return null; const {rua,num}=parseEnd(addr); if(!rua||num==null) return null;
-  const k=achaRua(rua); if(!k) return null; const L=dia.ix[k], med=a=>a.reduce((s,v)=>s+v,0)/a.length;
+  const k=achaRua(rua); if(!k) return null; const L=coerentes(dia.ix[k]), med=a=>a.reduce((s,v)=>s+v,0)/a.length;
   const ig=L.filter(q=>q[0]===num);
   if(ig.length) return {pos:[med(ig.map(q=>q[1])),med(ig.map(q=>q[2]))],t:'igual',k};              // mesmo número de uma parada: mesmo local
   const par=L.filter(q=>q[0]%2===num%2), B=par.length>=2?par:L; let a=null,b=null;
   for(const q of B){ if(q[0]<num&&(!a||q[0]>a[0])) a=q; if(q[0]>num&&(!b||q[0]<b[0])) b=q; }
+  if(!(a&&b)&&B!==L){ a=b=null; for(const q of L){ if(q[0]<num&&(!a||q[0]>a[0])) a=q; if(q[0]>num&&(!b||q[0]<b[0])) b=q; } }   // um lado da rua não cobre o número: usa os dois
   if(a&&b&&dist([a[1],a[2]],[b[1],b[2]])<=0.3){ const t=(num-a[0])/(b[0]-a[0]); return {pos:[a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t],t:'interp',k}; }
   const u=(a&&b)?(num-a[0]<=b[0]-num?a:b):(a||b); if(u&&Math.abs(u[0]-num)<=LIM_N) return {pos:[u[1],u[2]],t:'perto',k};
+  // vizinhos distantes dos dois lados (avenida longa): estima entre eles, se a distância for coerente com a numeração
+  if(a&&b){ const d=dist([a[1],a[2]],[b[1],b[2]]), m=d*1000/(b[0]-a[0]);
+    if(d<=1.5&&m>=0.4&&m<=2){ const t=(num-a[0])/(b[0]-a[0]); return {pos:[a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t],t:'estim',k}; } }
   return null;
+}
+
+// ---------- Base de endereços do IBGE (CNEFE 2022): enderecos.js, ao lado deste arquivo ----------
+// cidades publicadas junto do app: [arquivo, variável]. Para incluir outra, acrescente uma linha.
+const CIDADES={SOROCABA:['enderecos.js','CNEFE'],VOTORANTIM:['ibge-votorantim.js','CNEFE_VOTORANTIM'],ITU:['ibge-itu.js','CNEFE_ITU']};
+const marcadas=()=>(cfg.ibge||['SOROCABA']).filter(n=>CIDADES[n]), baseP={};
+function carregaCidade(n){ const [arq,v]=CIDADES[n]; if(window[v]) return Promise.resolve();
+  return baseP[n]||(baseP[n]=new Promise(ok=>{const e=document.createElement('script'); e.src=arq; e.onload=()=>{ALL=null;ok();}; e.onerror=()=>{delete baseP[n];e.remove();ok();}; document.head.appendChild(e);})); }
+const carregaBase=()=>Promise.all(marcadas().map(carregaCidade));
+const faltaBase=()=>marcadas().filter(n=>!window[CIDADES[n][1]]);
+function listaIBGE(){
+  $('ibgeLista').innerHTML=Object.keys(CIDADES).map(n=>`<label class="chk"><input type="checkbox" value="${n}"${marcadas().includes(n)?' checked':''}> ${n}</label>`).join('');
+  $('ibgeLista').onchange=()=>{ cfg.ibge=[...$('ibgeLista').querySelectorAll('input:checked')].map(i=>i.value); ALL=null; cfgSalvar(); carregaBase(); };
+}
+// cidades importadas pelo usuário: guardadas no aparelho (IndexedDB) e somadas à base do enderecos.js
+let extras={}, ALL=null, extrasP=null;
+const infoIBGE=t=>{const n=Object.keys(extras); $('ibgeInfo').textContent=t||(n.length?'Importadas: '+n.join(', '):'Nenhuma cidade importada.');};
+const lerExtras=()=>extrasP||(extrasP=idbOp('readonly',s=>s.get('ibge')).then(v=>{extras=v||{};ALL=null;infoIBGE();}).catch(()=>{}));
+function baseTotal(){
+  if(ALL) return ALL; const m=marcadas(), F=[...m.map(n=>window[CIDADES[n][1]]),...Object.keys(extras).filter(n=>!m.includes(n)).map(n=>extras[n])].filter(Boolean); if(!F.length) return null;
+  const T={}; for(const B of F) for(const k in B) T[k]=T[k]?T[k].concat(B[k]):B[k]; return ALL=T;
+}
+async function lerCSV(f){
+  const rd=f.stream().pipeThrough(new TextDecoderStream()).getReader(), M=new Map(), nomes=new Map(); let resto='', H=null;
+  const linha=l=>{ const c=l.split(';'); if(!H){ H={}; c.forEach((n,i)=>H[n.trim()]=i); if(['CEP','NOM_SEGLOGR','NUM_ENDERECO','LATITUDE','LONGITUDE'].some(n=>H[n]==null)) throw new Error('não é um CSV do CNEFE'); return; }
+    const num=+c[H.NUM_ENDERECO], la=+c[H.LATITUDE], lo=+c[H.LONGITUDE]; if(!(num>0)||!la||!lo) return;
+    const rua=[c[H.NOM_TIPO_SEGLOGR],c[H.NOM_TITULO_SEGLOGR],c[H.NOM_SEGLOGR]].join(' ');
+    let k=nomes.get(rua); if(k==null){ k=parseEnd(rua+' 1').rua; nomes.set(rua,k); } if(!k) return;
+    const id=k+'|'+num+'|'+c[H.CEP], v=M.get(id); if(v){v[0]+=la;v[1]+=lo;v[2]++;} else M.set(id,[la,lo,1]); };
+  for(;;){ const {value,done}=await rd.read(); const L=(resto+(value||'')).split(/\r?\n/); resto=done?'':L.pop(); for(const l of L) if(l) linha(l); if(done) break; }
+  const B={}; for(const [id,v] of M){ const [k,num,cep]=id.split('|'); (B[k]=B[k]||[]).push([+num,+(v[0]/v[2]).toFixed(5),+(v[1]/v[2]).toFixed(5),+cep]); }
+  if(!M.size) throw new Error('nenhum endereço com número');
+  return B;
+}
+async function importarIBGE(files){
+  await lerExtras();
+  for(const f of files){ const nome=f.name.replace(/\.csv$/i,'').replace(/^\d+_/,'');
+    try{ infoIBGE('Lendo '+nome+'… aguarde.'); const novo=Object.assign({},extras,{[nome]:await lerCSV(f)});
+      await idbOp('readwrite',s=>s.put(novo,'ibge')); extras=novo; ALL=null; infoIBGE(); }
+    catch(e){ alert('Não consegui importar '+f.name+': '+(e&&e.message||e)); infoIBGE(); } }
+}
+// mesmo nome de rua em lugares diferentes: fica com o que está perto das paradas de hoje
+const pertoDasRotas=q=>Object.values(dia.rotas).some(R=>R.p.slice(1,-1).some(p=>dist([p[0],p[1]],[q[1],q[2]])<=0.5));
+function geoIBGE(addr,cp){
+  const B=baseTotal(), {rua,num}=parseEnd(addr); if(!B||!rua||num==null) return null;
+  const k=achaRua(rua,B); if(!k) return null; let L=B[k]; const c=String(cp||'').replace(/\D/g,'');
+  if(c.length===8){ const f=L.filter(q=>q[3]===+c); if(f.length) L=f; }
+  let C=L.filter(q=>q[0]===num), t='ibge';
+  if(!C.length){ const par=L.filter(q=>q[0]%2===num%2), P=par.length?par:L; let m=31; for(const q of P) m=Math.min(m,Math.abs(q[0]-num)); if(m>30) return null; C=P.filter(q=>Math.abs(q[0]-num)===m); t='ibgep'; }
+  if(C.some(q=>dist([C[0][1],C[0][2]],[q[1],q[2]])>0.3)){ const f=C.filter(pertoDasRotas); if(f.length) C=f; }
+  if(C.some(q=>dist([C[0][1],C[0][2]],[q[1],q[2]])>0.3)) return null;   // mesmo número em lugares diferentes: precisa do CEP
+  return {pos:[C[0][1],C[0][2]],t,k};
 }
 
 // ---------- Busca de endereço (só quando não há coordenadas) ----------
@@ -432,7 +501,9 @@ async function rotear(c,la,lo,cp,addr){
   const my=++rotId, eraSem=!!(atual&&atual.sem&&atual.c===c);
   atual={c,sem:eraSem,sel:'…',na:true,ok:false,nivel:'amb',badge:'Localizando…',info:'',rank:[]}; pintar();
   let fonte='', ft='';
-  if(la==null&&addr){ const gl=geoLocal(addr); if(gl){la=gl.pos[0];lo=gl.pos[1];ft=gl.t;fonte={igual:'mesmo número de uma parada da planilha',interp:'posição pelo número, entre paradas da planilha',perto:'posição pelo número vizinho na planilha'}[gl.t];} }   // instantâneo, sem internet
+  if(la==null&&addr){ await Promise.all([carregaBase(),lerExtras()]); if(my!==rotId) return;
+    const p=geoLocal(addr), i=geoIBGE(addr,cp);   // ordem: parada igual → número no IBGE → entre paradas → vizinho no IBGE → demais
+    const gl=(p&&p.t==='igual')?p:(i&&i.t==='ibge')?i:(p&&p.t==='interp')?p:(i||p); if(gl){la=gl.pos[0];lo=gl.pos[1];ft=gl.t;fonte={igual:'mesmo número de uma parada da planilha',interp:'posição pelo número, entre paradas da planilha',perto:'posição pelo número vizinho na planilha',estim:'posição ESTIMADA pelo número, entre paradas distantes: confira no mapa',ibge:'número localizado na base do IBGE',ibgep:'número vizinho na base do IBGE'}[gl.t];} }   // instantâneo, sem internet
   if(la==null&&(addr||cp.length===8)){const g=await geocodificar(addr||'',cp||''); if(my!==rotId) return; if(g){la=g[0];lo=g[1];fonte='internet';}}
   const cp5=(cp||'').slice(0,5); let rank=la!=null?insercao(dia.rotas,la,lo,cp5):[], modo='gps';
   if(!rank.length&&cp5.length===5){rank=votoCep(dia.rotas,cp5).map(r=>Object.assign(r,posCep(dia.rotas[r.rota],cp5))); modo='cep';}
@@ -442,8 +513,10 @@ async function rotear(c,la,lo,cp,addr){
     info=`Parada mais próxima a ${Math.round(a.dn*1000)} m`+(a.junto?' · mesmo local':'')+(a.tb?' · desempate pelo CEP':'')+(b?` · 2ª opção ${b.rota} (${Math.round(b.dn*1000)} m)`:'');}
   else{nivel=(a.n>=3&&(!b||a.n>=2*b.n))?'amb':'baixa'; info=`Sem coordenadas: ${a.n} paradas da rota com o mesmo CEP (${cp5})`;}
   if(my!==rotId) return;
-  if(ft&&ft!=='igual'&&nivel==='alta') nivel='amb';          // posição estimada pelo número (±30 m): confira no mapa
+  if(ft&&ft!=='igual'&&ft!=='ibge'&&nivel==='alta') nivel='amb';          // posição estimada pelo número (±30 m): confira no mapa
+  if(ft==='estim') nivel='baixa';
   if(fonte&&fonte!=='internet') info+=' · '+fonte;
+  if(fonte==='internet'){ nivel='baixa'; info+=' · ⚠ ponto APROXIMADO (internet)'+(baseTotal()&&!faltaBase().length?'':' · base IBGE não carregada'); }
   atual={c,sem:eraSem,la,lo,cp,addr,rank,modo,sel:a.rota,na:true,ok:false,nivel,badge:{alta:'Confiança alta',amb:'Confira',baixa:'Pouca certeza'}[nivel],info,q:qEnd(),fonte};
   bip(nivel==='alta'?660:330); pintar();
   if(modo==='gps') viasChecar(atual);
@@ -871,6 +944,7 @@ function render(){
   $('bSync').hidden=!urlAtiva();
   $('nHist').innerText=dia.log.length; $('bLimp').hidden=!dia.np; $('dtDia').innerText=dataExt();
   $('hist').innerHTML=dia.log.slice(0,100).map(l=>`<div class="h"><span>${hhmm(l.t)} ${esc(l.c)}</span><b>${esc(l.r)}${l.na?' · NA':''}</b></div>`).join('');
+  listaIBGE();
   $('cidLista').innerHTML=cfg.cids.map((c,i)=>`<div class="h"><span>${esc(c)}</span><button class="lk" data-d="${i}">remover</button></div>`).join('');
   $('cfgLeitor').checked=!!cfg.leitor; $('cfgAuto').checked=cfg.auto!==false; renderResumo();
 }
@@ -932,15 +1006,17 @@ function zerar(){if(confirm('Apagar todos os dados de hoje?')){dia=novoDia();atu
 
 // ---------- Offline (PWA): só funciona com os arquivos publicados em https ----------
 function pwa(){
+  carregaBase();
   if(!('serviceWorker' in navigator)||!/^https?:$/.test(location.protocol)) return;
   navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(async()=>{
     const c=await caches.open(VC), base=location.pathname.replace(/[^/]*$/,'');
-    await Promise.allSettled([c.add(location.pathname),c.add(base),c.add(LIB)]);
+    await Promise.allSettled([c.add(location.pathname),c.add(base),...marcadas().map(n=>c.add(base+CIDADES[n][0])),c.add(LIB)]);
   }).catch(()=>{});
 }
 
 // ---------- Ligações e início ----------
 function ligar(){
+  lerExtras(); $('ibgeArq').onchange=e=>{const f=[...e.target.files]; e.target.value=''; importarIBGE(f);};
   const inp=$('cod'); let tmr;
   const leu=()=>{const v=inp.value; inp.value=''; if(/\d{9}/.test(v)) proc(v);};
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(tmr);leu();}});
