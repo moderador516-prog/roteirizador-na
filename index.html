@@ -81,7 +81,19 @@ a{color:var(--teal)}
 .h>span:last-child{white-space:nowrap}
 .row{display:flex;gap:8px;margin-top:12px}.row button{flex:1}.row input{margin:0;flex:2}
 details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summary{font-weight:700;cursor:pointer}
-#bArq,#bIbgeArq{width:100%;margin-top:4px}
+#bIbgeArq{width:100%;margin-top:4px}
+#dtDia{font-size:15px;color:var(--mut);margin-bottom:12px}
+.dbox{border:1px solid var(--line);border-radius:8px;padding:14px 16px;background:#F7F8F8}
+.dbox .t{font-size:18px;font-weight:700}
+.dbox .s{margin-top:4px;font-size:13px;color:var(--mut);overflow-wrap:anywhere;line-height:1.5}
+.dbox.ok{background:#E7F4F0;border-color:var(--grn)}.dbox.ok .t{color:var(--grn)}
+.dbox.warn{background:#FDF1E3;border-color:var(--amb)}.dbox.warn .t{color:var(--amb)}
+.acoes{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+.acoes>button{width:100%}.acoes>button.lk{width:auto;align-self:flex-start;font-size:13px;padding:2px}
+.acoes .st,.acoes .pf{margin:0}
+.pf{font-size:13px;color:var(--mut)}.pf.ok{color:var(--grn);font-weight:700}.pf.warn{color:var(--amb);font-weight:700}
+#stRotas{margin-top:10px}
+#bLimp{width:100%;margin-top:22px;color:var(--red)}
 #rsm{margin-top:32px}
 #bRes{color:var(--mut);font-size:13px;padding:0}
 #resumo{margin-top:6px;font-size:13px;color:var(--mut)}
@@ -189,24 +201,19 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
 </div>
 
 <main id="da" hidden>
-  <div id="dtDia" style="font-size:16px;margin-bottom:14px"></div>
-  <button class="p" id="bSync" hidden>Atualizar rotas do dia</button>
-  <div class="st" id="stPasta"></div>
-  <div class="st" id="stSync"></div>
-  <label>Planilha de rotas do dia (.xls ou .xlsx)</label>
-  <input type="file" id="fRotas" hidden accept="application/*,text/*,.xls,.xlsx,.csv">
-  <input type="file" id="fRotas2" hidden>
-  <button class="p" id="bArq">Escolher planilha</button>
-  <div style="margin-top:10px"><button class="lk" id="bArq2">Não achou o arquivo? Mostrar todos os tipos</button></div>
-  <div class="st" id="stRotas"></div>
-  <div style="margin-top:10px"><button class="lk" id="bLink">Importação automática (pasta do Drive) ▸</button></div>
-  <div id="linkBox" hidden>
-    <input type="url" id="cfgUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
-    <button id="bUrlOk" style="width:100%;margin-top:6px">Salvar</button>
-    <div class="st" id="stUrl"></div>
-    <div class="st">Cole o link do script da pasta (pasta-drive.gs). Ao tocar em “Atualizar rotas do dia”, o app baixa o arquivo da pasta cujo nome tem a data de hoje. Você também pode escolher a planilha manualmente acima.</div>
+  <div id="dtDia"></div>
+  <div class="dbox" id="dBox"><div class="t" id="dTit"></div><div class="s" id="dSub"></div></div>
+  <div class="acoes">
+    <button class="p" id="bSync" hidden>Atualizar rotas do dia</button>
+    <div class="pf" id="stPasta"></div>
+    <div class="st" id="stSync"></div>
+    <button id="bArq">Escolher planilha manualmente</button>
+    <input type="file" id="fRotas" hidden accept="application/*,text/*,.xls,.xlsx,.csv">
+    <input type="file" id="fRotas2" hidden>
+    <button class="lk" id="bArq2">Não achou o arquivo? Mostrar todos os tipos</button>
   </div>
-  <button id="bLimp" style="width:100%;margin-top:18px;color:var(--red)" hidden>Limpar dados da planilha</button>
+  <div class="st" id="stRotas"></div>
+  <button id="bLimp" hidden>Limpar dados da planilha</button>
 </main>
 
 <div id="cam" hidden><div class="camW"><video id="camV" playsinline muted></video><div id="camMask"></div></div><div id="camBot"><div class="camZ" id="camZ" hidden><span>Zoom</span><input type="range" id="camZoom"></div><div class="camBar"><span id="camMsg">Encaixe o código de barras na faixa</span><button id="bTorch" hidden aria-label="Lanterna" title="Lanterna"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg></button><button id="bCamX">Fechar</button></div></div></div>
@@ -336,7 +343,7 @@ const impRotas=async f=>impBuffer(await f.arrayBuffer(),f.name);
 // ---------- Planilha online (link fixo): baixa sozinha, sem escolher arquivo ----------
 const LINK_PADRAO='https://script.google.com/macros/s/AKfycbwS9K-N3sjr4B4btfbRbZg-LNgLKHwdZprXxj0bIRwI82oLCWyZlqc88_ygEBD2nAS_/exec';   // link do script da pasta do Drive: vale para todos os aparelhos (config.json pode trocar)
 let urlRemota=LINK_PADRAO, sincAndando=false, sincTent=0;
-const urlAtiva=()=>String(cfg.url||urlRemota||'').trim();
+const urlAtiva=()=>String(urlRemota||'').trim();
 async function lerConfigRemota(){ try{const r=await fetch('config.json?_t='+Date.now(),{cache:'no-store'}); if(r.ok){const j=await r.json(); if(j&&j.planilhaUrl) urlRemota=String(j.planilhaUrl).trim();}}catch(e){} }
 async function sincronizar(manual){
   const url=urlAtiva(); if(!url||sincAndando) return;
@@ -364,12 +371,13 @@ async function sincronizar(manual){
 let infoT=0;
 const fmtBR=iso=>iso?iso.split('-').reverse().join('/'):'';
 async function infoPasta(){
-  const url=urlAtiva(), el=$('stPasta'); if(!url||!/script\.google(usercontent)?\.com\/macros\//i.test(url)){ el.innerText=''; return; }
+  const url=urlAtiva(), el=$('stPasta'); if(!url||!/script\.google(usercontent)?\.com\/macros\//i.test(url)){ el.className='pf'; el.innerText=''; return; }
   if(sincAndando||Date.now()-infoT<30000) return; infoT=Date.now();
   try{ const r=await fetch(url+(url.includes('?')?'&':'?')+'info=1&data='+dataISO()+'&_t='+Date.now(),{cache:'no-store',redirect:'follow'});
-    const j=await r.json(); if(j.erro){ el.innerText='Pasta: '+j.erro; return; }
-    el.innerHTML='Arquivo na pasta: <b>'+esc(j.nome)+'</b> · data '+fmtBR(j.data)+(j.ehHoje?'':'<br><span style="color:var(--amb)">Ainda não há arquivo de hoje ('+fmtBR(dataISO())+'); este é o mais recente.</span>');
-  }catch(e){ el.innerText=navigator.onLine===false?'Sem internet: não consegui consultar a pasta.':'O link do script não respondeu. Confira se a implantação está com acesso “Qualquer pessoa” e na versão mais recente.'; } }
+    const j=await r.json(); if(j.erro){ el.className='pf warn'; el.innerText='Pasta: '+j.erro; return; }
+    el.className='pf '+(j.ehHoje?'ok':'warn');
+    el.innerHTML=j.ehHoje?'✓ Na pasta: arquivo de hoje ('+fmtBR(j.data)+')':'⚠ Na pasta só há arquivo de outro dia ('+fmtBR(j.data)+'). O de hoje ainda não chegou.';
+  }catch(e){ el.className='pf warn'; el.innerText=navigator.onLine===false?'Sem internet: não consegui consultar a pasta.':'O link do script não respondeu. Confira se a implantação está com acesso “Qualquer pessoa” e na versão mais recente.'; } }
 
 // ---------- Endereço pela própria planilha: rua + número → posição, na hora e sem internet ----------
 const STOP_END=new Set(['de','da','do','das','dos','e']), TIPO_END={r:'rua',av:'avenida',avn:'avenida',al:'alameda',tv:'travessa',trav:'travessa',est:'estrada',rod:'rodovia',pc:'praca',pca:'praca',vl:'viela'},
@@ -980,8 +988,16 @@ const hhmm=t=>new Date(t).toTimeString().slice(0,5);
 function contaRotas(){const n=Object.keys(dia.rotas),cx=n.filter(x=>/^CX/i.test(x)).length,mx=n.filter(x=>/^MX/i.test(x)).length;return {t:n.length,cx,mx,ou:n.length-cx-mx};}
 function fmtT(ms){const s=Math.round(ms/1000); if(s<60) return s+' s'; const m=Math.floor(s/60); return m+' min '+String(s%60).padStart(2,'0')+' s';}
 function statsNA(){const tm=Object.keys(dia.naf).map(c=>(dia.nap[c]||{}).d).filter(d=>d!=null), tot=tm.reduce((a,b)=>a+b,0); return {n:Object.keys(dia.naf).length,nt:tm.length,tot,med:tm.length?tot/tm.length:null};}
+function pintaDados(){
+  const b=$('dBox'), st=$('stRotas');
+  if(!dia.np){ b.className='dbox'; $('dTit').textContent='Nenhuma planilha carregada hoje'; $('dSub').textContent='Toque em “Atualizar rotas do dia” ou escolha o arquivo.'; st.innerHTML=''; return; }
+  const q=contaRotas(), n=(dia.arq&&dia.arq.n)||'', d=(n.match(/\d{4}-\d{2}-\d{2}/)||[])[0], hj=d===dataISO();
+  b.className='dbox'+(d?(hj?' ok':' warn'):''); $('dTit').textContent=d?(hj?'✓ Planilha de hoje ('+fmtBR(d)+')':'⚠ Planilha de outro dia ('+fmtBR(d)+')'):'Planilha carregada';
+  $('dSub').innerHTML=(n?esc(n)+'<br>':'')+`${q.t} rotas · ${dia.np} pacotes · ${q.cx} CX · ${q.mx} MX`+(q.ou?` · ${q.ou} outras`:'')+(d&&!hj?'<br>Atualize para carregar a de hoje.':'');
+  st.innerHTML=dia.arq&&dia.arq.a===1&&q.t<=1?'<b style="color:var(--red)">O arquivo veio com só 1 aba. Se deveria ter mais, o celular converteu o arquivo ao escolher. Use “Atualizar rotas do dia” ou envie o .xlsx completo.</b>':'';
+}
 function render(){
-  if(!dia) return; {const q=contaRotas(); $('stRotas').innerHTML=dia.np?`${q.t} rotas e ${dia.np} pacotes carregados.<br><b>${q.cx} rotas CX</b> · <b>${q.mx} rotas MX</b>${q.ou?` · ${q.ou} outras`:''}${dia.arq?`<br><span class="mut">Arquivo: ${esc(dia.arq.n||'–')} · ${dia.arq.a} aba${dia.arq.a>1?'s':''} no arquivo</span>`:''}${dia.arq&&dia.arq.a===1&&q.t<=1?'<br><b style="color:var(--red)">O arquivo veio com só 1 aba. Se deveria ter mais, o celular converteu o arquivo ao escolher. Use “Atualizar rotas do dia” (link online) ou envie o .xlsx completo.</b>':''}`:'Nenhuma planilha aberta hoje.';}
+  if(!dia) return; pintaDados();
   $('bSync').hidden=!urlAtiva();
   $('nHist').innerText=dia.log.length; $('bLimp').hidden=!dia.np; $('dtDia').innerText=dataExt();
   $('hist').innerHTML=dia.log.slice(0,100).map(l=>`<div class="h"><span>${hhmm(l.t)} ${esc(l.c)}</span><b>${esc(l.r)}${l.na?' · NA':''}</b></div>`).join('');
@@ -1076,8 +1092,6 @@ function ligar(){
   if(SR) document.querySelectorAll('button.mic').forEach(b=>{b.hidden=false; b.onclick=()=>micToggle(b);});
   $('bBusca').onclick=buscarManual; $('bOk').onclick=()=>confirmar(); $('bUndo').onclick=()=>atual&&desfazer(atual.c);
   $('bSync').onclick=()=>sincronizar(true); mapaLigar();
-  $('bLink').onclick=()=>{const v=$('linkBox').hidden; $('linkBox').hidden=!v; $('bLink').innerText='Importação automática (pasta do Drive) '+(v?'▾':'▸'); $('cfgUrl').value=cfg.url||''; $('stUrl').innerText=urlRemota&&!cfg.url?'Em uso o link padrão da empresa (config.json). Preencha só para trocar.':'';};
-  $('bUrlOk').onclick=()=>{cfg.url=$('cfgUrl').value.trim(); cfgSalvar(); render(); infoT=0; if(urlAtiva()){ $('stUrl').innerText='Link salvo.'; infoPasta(); } else { $('stUrl').innerText='Link removido.'; $('stPasta').innerText=''; }};
   $('bExp').onclick=exportar; $('bLimp').onclick=limparPlan; $('bZer').onclick=zerar;
   $('cfgLeitor').onchange=e=>{cfg.leitor=e.target.checked;cfgSalvar();aplicarTeclado();};
   $('cfgAuto').onchange=e=>{cfg.auto=e.target.checked;cfgSalvar();};
