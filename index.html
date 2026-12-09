@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roteirizador v36</title>
+<title>Roteirizador v37</title>
 <meta name="theme-color" content="#131921">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -19,6 +19,8 @@ header button.lk{color:#fff}
 nav{display:flex;border-bottom:1px solid var(--line)}
 nav button{flex:1;background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--mut);padding:12px;font-size:15px;font-weight:700}
 nav button.on{color:var(--ink);border-bottom-color:var(--or)}
+nav button.nv::after{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--or);margin-left:6px;vertical-align:middle}
+#bSync.novo{box-shadow:0 0 0 3px rgba(255,153,0,.5)}
 main,#pcfg{padding:14px;max-width:560px;margin:0 auto}
 #pcfg{border-bottom:1px solid var(--line)}
 input[type=text]{display:block;width:100%;padding:14px;font-family:inherit;font-size:18px;color:var(--ink);border:1px solid #888C8C;border-radius:8px;background:#fff;margin:8px 0}
@@ -41,6 +43,8 @@ label.chk{display:flex;gap:8px;align-items:center;font-weight:400;margin:16px 0 
 #ibgeLista label.chk{margin:0;padding:12px 14px;cursor:pointer;font-size:15px}
 #ibgeLista label.chk:hover{background:#F7F8F8}
 #ibgeLista input{width:18px;height:18px;margin:0;flex:none}
+#ibgeLista .ddAc{display:flex;gap:18px;padding:6px 14px;border-bottom:1px solid #eee}
+#ibgeLista .ddAc button.lk{padding:6px 2px}
 #ibgeLista .vz{padding:12px 14px;color:var(--mut)}
 #addr button{width:100%;margin-top:6px}
 #addr button.lk{width:auto;margin-top:2px}
@@ -158,6 +162,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
   <details><summary>Histórico (<span id="nHist">0</span>)</summary><div id="hist"></div></details>
   <div class="row" style="margin-top:18px"><button id="bExp">Exportar CSV</button><button id="bZer">Zerar o dia</button></div>
   <div class="st">Os dados valem até as 00:00.</div>
+  <div class="st" id="verApp" style="margin-top:6px"></div>
 </section>
 <nav id="nav"><button id="tOp" class="on">Operar</button><button id="tDa">Dados</button></nav>
 
@@ -304,7 +309,7 @@ const encaixe=(x,rota,la,lo)=>({rota,c:!!x.cep,ps:x.ps,A:par(x.a,'a'),B:par(x.b,
 // =====================================================================
 // Armazenamento: IndexedDB (com reserva em localStorage)
 // =====================================================================
-const LS='roteirizador_', VER=2, VC='roteirizador-v22', LIB='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+const APP_V='v37', LS='roteirizador_', VER=2, VC='roteirizador-v22', LIB='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 const $=id=>document.getElementById(id), mem={}; let dbp=null, avisou=false;
 const abrirDB=()=>dbp||(dbp=new Promise((ok,no)=>{try{const r=indexedDB.open('roteirizador',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);}catch(e){no(e);}}));
 const idbOp=(modo,fn)=>abrirDB().then(d=>new Promise((ok,no)=>{const t=d.transaction('kv',modo),q=fn(t.objectStore('kv'));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error);}));
@@ -343,41 +348,49 @@ const impRotas=async f=>impBuffer(await f.arrayBuffer(),f.name);
 // ---------- Planilha online (link fixo): baixa sozinha, sem escolher arquivo ----------
 const LINK_PADRAO='https://script.google.com/macros/s/AKfycbwS9K-N3sjr4B4btfbRbZg-LNgLKHwdZprXxj0bIRwI82oLCWyZlqc88_ygEBD2nAS_/exec';   // link do script da pasta do Drive: vale para todos os aparelhos (config.json pode trocar)
 let urlRemota=LINK_PADRAO, sincAndando=false, sincTent=0;
+const confSubst=()=>!(dia&&dia.np&&(dia.log.length||Object.keys(dia.naf).length))||confirm('Já há rotas carregadas e NA encaixados hoje. Atualizar substitui as rotas e pode mudar as posições sugeridas. Continuar?');
 const urlAtiva=()=>String(urlRemota||'').trim();
 async function lerConfigRemota(){ try{const r=await fetch('config.json?_t='+Date.now(),{cache:'no-store'}); if(r.ok){const j=await r.json(); if(j&&j.planilhaUrl) urlRemota=String(j.planilhaUrl).trim();}}catch(e){} }
 async function sincronizar(manual){
   const url=urlAtiva(); if(!url||sincAndando) return;
   if(!manual&&Date.now()-sincTent<120000) return;
-  sincAndando=true; sincTent=Date.now(); $('bSync').disabled=true; $('stSync').innerText='Buscando a planilha de '+dataISO().split('-').reverse().join('/')+'…';
+  sincAndando=true; sincTent=Date.now(); $('bSync').disabled=true; $('bSync').textContent='Baixando…'; $('stSync').innerText='Buscando a planilha de '+fmtBR(dataISO())+'…';
   try{
     chk();
     if(/docs\.google\.com\/spreadsheets/i.test(url)) throw new Error('o Google não deixa o navegador ler Planilhas direto. Use o link do script da pasta (pasta-drive.gs).');
     const ds=/script\.google(usercontent)?\.com\/macros\//i.test(url)?'data='+dataISO()+'&':'';   // o script da pasta escolhe o arquivo cujo nome tem a data de hoje
-    let r; try{ r=await fetch(url+(url.includes('?')?'&':'?')+ds+'_t='+Date.now(),{cache:'no-store',redirect:'follow'}); }
-    catch(e){ throw new Error(navigator.onLine===false?'sem internet.':'o link do script não respondeu ao app. Confira se a implantação está com acesso “Qualquer pessoa” e na versão mais recente.'); }
+    let r, j=null, buf=null; const ctl=new AbortController(), tm=setTimeout(()=>ctl.abort(),25000);
+    try{ r=await fetch(url+(url.includes('?')?'&':'?')+ds+'_t='+Date.now(),{cache:'no-store',redirect:'follow',signal:ctl.signal});
+      if(r.ok){ if((r.headers.get('content-type')||'').includes('json')) j=await r.json(); else buf=await r.arrayBuffer(); } }
+    catch(e){ throw new Error(e&&e.name==='AbortError'?'demorou demais. Tente de novo.':navigator.onLine===false?'sem internet.':'o link do script não respondeu ao app. Confira se a implantação está com acesso “Qualquer pessoa” e na versão mais recente.'); }
+    finally{ clearTimeout(tm); }
     if(!r.ok) throw new Error('o servidor respondeu '+r.status+'.');
-    let buf,nome='planilha';
-    if((r.headers.get('content-type')||'').includes('json')){
-      const j=await r.json(); if(j.erro) throw new Error(j.erro);
-      buf=Uint8Array.from(atob(j.b64),c=>c.charCodeAt(0)).buffer; nome=j.nome||nome;
-    } else buf=await r.arrayBuffer();
+    let nome='planilha';
+    if(j){ if(j.erro) throw new Error(j.erro); buf=Uint8Array.from(atob(j.b64),c=>c.charCodeAt(0)).buffer; nome=j.nome||nome; }
     if(await impBuffer(buf,nome)){ $('stSync').innerText='Atualizado às '+hhmm(Date.now())+(dia.arq&&dia.arq.n?' · '+dia.arq.n:'')+'.'; infoT=0; infoPasta(); }
     else $('stSync').innerText='Baixou, mas não achei rotas no arquivo.';
   }catch(e){ $('stSync').innerText='Não consegui baixar: '+e.message; }
-  finally{ sincAndando=false; $('bSync').disabled=false; }
+  finally{ sincAndando=false; $('bSync').disabled=false; $('bSync').textContent='Atualizar rotas do dia'; }
 }
 // Sem download automático: a planilha só é baixada ao tocar em "Atualizar rotas do dia".
 // Ao abrir a aba Dados o app só pergunta ao script qual arquivo está na pasta (não baixa nada) e mostra o nome e a data.
-let infoT=0;
+let infoT=0, pastaInfo=null;
+function marcaNovo(){   // há arquivo de hoje na pasta e o carregado é de outro dia (ou não há nenhum): destaca o botão e a aba
+  if(!dia) return; const d=dia.np?((dia.arq&&dia.arq.n||'').match(/\d{4}-\d{2}-\d{2}/)||[])[0]:null;
+  const novo=!!(pastaInfo&&pastaInfo.ehHoje&&(!dia.np||(d&&d!==dataISO())));
+  $('bSync').classList.toggle('novo',novo); $('tDa').classList.toggle('nv',novo);
+}
 const fmtBR=iso=>iso?iso.split('-').reverse().join('/'):'';
 async function infoPasta(){
   const url=urlAtiva(), el=$('stPasta'); if(!url||!/script\.google(usercontent)?\.com\/macros\//i.test(url)){ el.className='pf'; el.innerText=''; return; }
   if(sincAndando||Date.now()-infoT<30000) return; infoT=Date.now();
-  try{ const r=await fetch(url+(url.includes('?')?'&':'?')+'info=1&data='+dataISO()+'&_t='+Date.now(),{cache:'no-store',redirect:'follow'});
-    const j=await r.json(); if(j.erro){ el.className='pf warn'; el.innerText='Pasta: '+j.erro; return; }
-    el.className='pf '+(j.ehHoje?'ok':'warn');
+  const ctl=new AbortController(), tm=setTimeout(()=>ctl.abort(),15000);
+  try{ const r=await fetch(url+(url.includes('?')?'&':'?')+'info=1&data='+dataISO()+'&_t='+Date.now(),{cache:'no-store',redirect:'follow',signal:ctl.signal});
+    const j=await r.json(); if(j.erro){ pastaInfo=null; marcaNovo(); el.className='pf warn'; el.innerText='Pasta: '+j.erro; return; }
+    pastaInfo=j; marcaNovo(); el.className='pf '+(j.ehHoje?'ok':'warn');
     el.innerHTML=j.ehHoje?'✓ Na pasta: arquivo de hoje ('+fmtBR(j.data)+')':'⚠ Na pasta só há arquivo de outro dia ('+fmtBR(j.data)+'). O de hoje ainda não chegou.';
-  }catch(e){ el.className='pf warn'; el.innerText=navigator.onLine===false?'Sem internet: não consegui consultar a pasta.':'O link do script não respondeu. Confira se a implantação está com acesso “Qualquer pessoa” e na versão mais recente.'; } }
+  }catch(e){ pastaInfo=null; marcaNovo(); el.className='pf warn'; el.innerText=e&&e.name==='AbortError'?'A consulta à pasta demorou demais. Abra a aba Dados de novo para tentar outra vez.':navigator.onLine===false?'Sem internet: não consegui consultar a pasta.':'O link do script não respondeu. Confira se a implantação está com acesso “Qualquer pessoa” e na versão mais recente.'; }
+  finally{ clearTimeout(tm); } }
 
 // ---------- Endereço pela própria planilha: rua + número → posição, na hora e sem internet ----------
 const STOP_END=new Set(['de','da','do','das','dos','e']), TIPO_END={r:'rua',av:'avenida',avn:'avenida',al:'alameda',tv:'travessa',trav:'travessa',est:'estrada',rod:'rodovia',pc:'praca',pca:'praca',vl:'viela'},
@@ -443,6 +456,9 @@ function carregaCidade(n){ const [arq,v]=CIDADES[n]; if(window[v]) return Promis
   return baseP[n]||(baseP[n]=new Promise(ok=>{const e=document.createElement('script'); e.src=arq; e.onload=()=>{ALL=null;ok();}; e.onerror=()=>{delete baseP[n];e.remove();ok();}; document.head.appendChild(e);})); }
 const carregaBase=()=>Promise.all(marcadas().map(carregaCidade));
 const faltaBase=()=>marcadas().filter(n=>!window[CIDADES[n][1]]);
+const UF_COD={11:'RO',12:'AC',13:'AM',14:'RR',15:'PA',16:'AP',17:'TO',21:'MA',22:'PI',23:'CE',24:'RN',25:'PB',26:'PE',27:'AL',28:'SE',29:'BA',31:'MG',32:'ES',33:'RJ',35:'SP',41:'PR',42:'SC',43:'RS',50:'MS',51:'MT',52:'GO',53:'DF'};
+const UF_CID={SOROCABA:'SP',VOTORANTIM:'SP',ITU:'SP'};
+const ufCid=n=>UF_CID[n]||(cfg.ufs||{})[n]||'';
 const nomeCid=n=>n.replace(/_/g,' ').toLowerCase().split(/\s+/).map((w,i)=>i&&/^(d[aeo]s?|e)$/.test(w)?w:w.charAt(0).toUpperCase()+w.slice(1)).join(' ');
 const nomesCid=()=>[...Object.keys(CIDADES),...Object.keys(extras).filter(n=>!CIDADES[n])];
 const extraOn=n=>!(cfg.ibgeOff||[]).includes(n);
@@ -451,17 +467,19 @@ function ddTexto(){ const a=ativas().map(nomeCid); $('ddTxt').textContent=!a.len
 function ddAbrir(v){ $('ibgeLista').hidden=!v; $('ddBtn').setAttribute('aria-expanded',v?'true':'false'); }
 function listaIBGE(){
   const on=ativas(), N=nomesCid();
-  $('ibgeLista').innerHTML=N.length?N.map(n=>`<label class="chk"><input type="checkbox" value="${esc(n)}"${on.includes(n)?' checked':''}> ${esc(nomeCid(n))}</label>`).join(''):'<div class="vz">Nenhuma cidade cadastrada.</div>';
+  $('ibgeLista').innerHTML=(N.length>1?'<div class="ddAc"><button type="button" class="lk" data-all="1">Marcar todas</button><button type="button" class="lk" data-all="0">Limpar</button></div>':'')+(N.length?N.map(n=>`<label class="chk"><input type="checkbox" value="${esc(n)}"${on.includes(n)?' checked':''}> ${esc(nomeCid(n))}</label>`).join(''):'<div class="vz">Nenhuma cidade cadastrada.</div>');
   ddTexto();
 }
 function ddLigar(){
   $('ddBtn').onclick=()=>ddAbrir($('ibgeLista').hidden);
   document.addEventListener('click',e=>{ if(!$('ibgeLista').hidden&&!$('ddCid').contains(e.target)) ddAbrir(false); });
   document.addEventListener('keydown',e=>{ if(e.key==='Escape') ddAbrir(false); });
-  $('ibgeLista').onchange=()=>{ const m=[...$('ibgeLista').querySelectorAll('input:checked')].map(i=>i.value);
-    cfg.ibge=m.filter(n=>CIDADES[n]); cfg.ibgeOff=Object.keys(extras).filter(n=>!CIDADES[n]&&!m.includes(n));
-    ALL=null; cfgSalvar(); ddTexto(); carregaBase(); };
+  $('ibgeLista').onclick=e=>{ const b=e.target.closest('button[data-all]'); if(!b) return; $('ibgeLista').querySelectorAll('input[type=checkbox]').forEach(i=>i.checked=b.dataset.all==='1'); aplicaCid(); };
+  $('ibgeLista').onchange=aplicaCid;
 }
+function aplicaCid(){ { const m=[...$('ibgeLista').querySelectorAll('input:checked')].map(i=>i.value);
+    cfg.ibge=m.filter(n=>CIDADES[n]); cfg.ibgeOff=Object.keys(extras).filter(n=>!CIDADES[n]&&!m.includes(n));
+    ALL=null; cfgSalvar(); ddTexto(); carregaBase(); } }
 // cidades importadas pelo usuário: guardadas no aparelho (IndexedDB) e somadas à base do enderecos.js
 let extras={}, ALL=null, extrasP=null;
 const infoIBGE=t=>{const n=Object.keys(extras); $('ibgeInfo').textContent=t||(n.length?'Importadas: '+n.join(', '):'Nenhuma cidade importada.');};
@@ -484,9 +502,9 @@ async function lerCSV(f){
 }
 async function importarIBGE(files){
   await lerExtras();
-  for(const f of files){ const nome=f.name.replace(/\.csv$/i,'').replace(/^\d+_/,'');
+  for(const f of files){ const nome=f.name.replace(/\.csv$/i,'').replace(/^\d+_/,''), uf=UF_COD[(f.name.match(/^(\d{2})\d{5}_/)||[])[1]];
     try{ infoIBGE('Lendo '+nome+'… aguarde.'); const novo=Object.assign({},extras,{[nome]:await lerCSV(f)});
-      await idbOp('readwrite',s=>s.put(novo,'ibge')); extras=novo; ALL=null; cfg.ibgeOff=(cfg.ibgeOff||[]).filter(x=>x!==nome); cfgSalvar(); infoIBGE(); listaIBGE(); }
+      await idbOp('readwrite',s=>s.put(novo,'ibge')); extras=novo; ALL=null; cfg.ibgeOff=(cfg.ibgeOff||[]).filter(x=>x!==nome); if(uf) cfg.ufs=Object.assign({},cfg.ufs,{[nome]:uf}); cfgSalvar(); infoIBGE(); listaIBGE(); }
     catch(e){ alert('Não consegui importar '+f.name+': '+(e&&e.message||e)); infoIBGE(); } }
 }
 // mesmo nome de rua em lugares diferentes: fica com o que está perto das paradas de hoje
@@ -511,7 +529,7 @@ async function geocodificar(addr,cp){
   const key=(addr+'|'+cp).toLowerCase(); if(geo[key]) return geo[key];
   if(navigator.onLine===false) return null;                  // sem internet: falha na hora (antes eram ~5 s de tentativas)
   const dep=(Object.values(dia.rotas)[0]||{p:[]}).p[0], qs=[];
-  const cb=ativas().map(nomeCid), temCidade=cb.some(c=>nrm(addr).includes(nrm(c))), cids=(temCidade||!cb.length)?['']:cb.map(c=>', '+c);
+  const cb=ativas().map(n=>({n:nomeCid(n),uf:ufCid(n)})), temCidade=cb.some(c=>nrm(addr).includes(nrm(c.n))), cids=(temCidade||!cb.length)?['']:cb.map(c=>', '+c.n+(c.uf?', '+c.uf:''));
   const sn=addr.replace(/[,\s-]*(n[ºo°]?\s*)?\d+.*$/i,'').trim();
   if(addr) cids.forEach(c=>qs.push(addr+c)); if(sn&&sn!==addr) cids.forEach(c=>qs.push(sn+c));
   if(cp.length===8) qs.push(cp.slice(0,5)+'-'+cp.slice(5)+', Brasil');
@@ -997,7 +1015,7 @@ function pintaDados(){
   st.innerHTML=dia.arq&&dia.arq.a===1&&q.t<=1?'<b style="color:var(--red)">O arquivo veio com só 1 aba. Se deveria ter mais, o celular converteu o arquivo ao escolher. Use “Atualizar rotas do dia” ou envie o .xlsx completo.</b>':'';
 }
 function render(){
-  if(!dia) return; pintaDados();
+  if(!dia) return; pintaDados(); marcaNovo();
   $('bSync').hidden=!urlAtiva();
   $('nHist').innerText=dia.log.length; $('bLimp').hidden=!dia.np; $('dtDia').innerText=dataExt();
   $('hist').innerHTML=dia.log.slice(0,100).map(l=>`<div class="h"><span>${hhmm(l.t)} ${esc(l.c)}</span><b>${esc(l.r)}${l.na?' · NA':''}</b></div>`).join('');
@@ -1025,7 +1043,7 @@ const rotulo=x=>(/^NA-\d+$/.test(x.c)&&x.ad)?curto(x.ad):x.c;
 let abaAtual='op';
 function aba(a){
   abaAtual=a;
-  for(const [k,id,t] of [['op','op','tOp'],['da','da','tDa']]){$(id).hidden=a!==k;$(t).className=a===k?'on':'';}
+  for(const [k,id,t] of [['op','op','tOp'],['da','da','tDa']]){$(id).hidden=a!==k;$(t).classList.toggle('on',a===k);}
   if(a==='op') foco(); else infoPasta();
 }
 // Foco: no computador vai para o endereço (ou TBR, se aberto); no celular não abre o teclado sozinho (dá para falar)
@@ -1091,14 +1109,14 @@ function ligar(){
   $('bTbr').onclick=tbrToggle; $('bLimpEnd').onclick=()=>{limparEnd();tIni=null;micMsg('');if(atual&&!atual.ok){atual=null;pintar();}};
   if(SR) document.querySelectorAll('button.mic').forEach(b=>{b.hidden=false; b.onclick=()=>micToggle(b);});
   $('bBusca').onclick=buscarManual; $('bOk').onclick=()=>confirmar(); $('bUndo').onclick=()=>atual&&desfazer(atual.c);
-  $('bSync').onclick=()=>sincronizar(true); mapaLigar();
+  $('bSync').onclick=()=>{ if(confSubst()) sincronizar(true); }; mapaLigar();
   $('bExp').onclick=exportar; $('bLimp').onclick=limparPlan; $('bZer').onclick=zerar;
   $('cfgLeitor').onchange=e=>{cfg.leitor=e.target.checked;cfgSalvar();aplicarTeclado();};
   $('cfgAuto').onchange=e=>{cfg.auto=e.target.checked;cfgSalvar();};
   $('alts').onclick=e=>{const b=e.target.closest('button[data-r]'); if(b) escolher(b.dataset.r);};
   $('resumo').onclick=e=>{const b=e.target.closest('button[data-u]'); if(b) desfazer(b.dataset.u); const m=e.target.closest('button[data-m]'); if(m) abrirMapaVer(m.dataset.m);};
   $('bArq').onclick=()=>$('fRotas').click(); $('bArq2').onclick=()=>$('fRotas2').click();
-  ['fRotas','fRotas2'].forEach(id=>$(id).addEventListener('change',e=>{const f=e.target.files[0]; if(!f) return; $('stRotas').innerText='Lendo '+f.name+'…';
+  ['fRotas','fRotas2'].forEach(id=>$(id).addEventListener('change',e=>{const f=e.target.files[0]; if(!f) return; if(!confSubst()){e.target.value='';return;} $('stRotas').innerText='Lendo '+f.name+'…';
     impRotas(f).catch(x=>$('stRotas').innerText='Não consegui ler o arquivo: '+x.message).finally(()=>{e.target.value='';});}));
   if('BarcodeDetector' in window&&navigator.mediaDevices){
     $('bCam').hidden=false;
@@ -1111,11 +1129,11 @@ function ligar(){
 async function boot(){
   await carregar();
   dia=migra(ld('dia',null)); cfg=Object.assign(cfg,ld('cfg',{})); geo=ld('geo',{});
-  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
+  $('verApp').textContent='Versão '+APP_V; try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
   ligar(); aplicarTeclado(); chk(); foco(); pwa();
-  await lerConfigRemota(); render();
+  await lerConfigRemota(); render(); infoPasta();
   setInterval(chk,30000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden) chk();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){ chk(); infoPasta(); }});
 }
 window.addEventListener('load',boot);
 </script>
