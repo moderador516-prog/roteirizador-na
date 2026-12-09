@@ -347,7 +347,7 @@ async function sincronizar(manual){
     if(/docs\.google\.com\/spreadsheets/i.test(url)) throw new Error('o Google não deixa o navegador ler Planilhas direto. Use o link do script da pasta (pasta-drive.gs).');
     const ds=/script\.google(usercontent)?\.com\/macros\//i.test(url)?'data='+dataISO()+'&':'';   // o script da pasta escolhe o arquivo cujo nome tem a data de hoje
     let r; try{ r=await fetch(url+(url.includes('?')?'&':'?')+ds+'_t='+Date.now(),{cache:'no-store',redirect:'follow'}); }
-    catch(e){ throw new Error('sem internet ou o link não permite acesso pelo app.'); }
+    catch(e){ throw new Error(navigator.onLine===false?'sem internet.':'o link do script não respondeu ao app. Confira se a implantação está com acesso “Qualquer pessoa” e na versão mais recente.'); }
     if(!r.ok) throw new Error('o servidor respondeu '+r.status+'.');
     let buf,nome='planilha';
     if((r.headers.get('content-type')||'').includes('json')){
@@ -369,7 +369,7 @@ async function infoPasta(){
   try{ const r=await fetch(url+(url.includes('?')?'&':'?')+'info=1&data='+dataISO()+'&_t='+Date.now(),{cache:'no-store',redirect:'follow'});
     const j=await r.json(); if(j.erro){ el.innerText='Pasta: '+j.erro; return; }
     el.innerHTML='Arquivo na pasta: <b>'+esc(j.nome)+'</b> · data '+fmtBR(j.data)+(j.ehHoje?'':'<br><span style="color:var(--amb)">Ainda não há arquivo de hoje ('+fmtBR(dataISO())+'); este é o mais recente.</span>');
-  }catch(e){ el.innerText='Não consegui consultar a pasta (sem internet?).'; } }
+  }catch(e){ el.innerText=navigator.onLine===false?'Sem internet: não consegui consultar a pasta.':'O link do script não respondeu. Confira se a implantação está com acesso “Qualquer pessoa” e na versão mais recente.'; } }
 
 // ---------- Endereço pela própria planilha: rua + número → posição, na hora e sem internet ----------
 const STOP_END=new Set(['de','da','do','das','dos','e']), TIPO_END={r:'rua',av:'avenida',avn:'avenida',al:'alameda',tv:'travessa',trav:'travessa',est:'estrada',rod:'rodovia',pc:'praca',pca:'praca',vl:'viela'},
