@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roteirizador v37</title>
+<title>Roteirizador v38</title>
 <meta name="theme-color" content="#131921">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -157,6 +157,8 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
   <button id="bIbgeArq">Escolher CSV</button>
   <input type="file" id="ibgeArq" accept=".csv" multiple hidden>
   <div id="ibgeInfo"></div>
+  <label>Código de acesso da planilha online</label>
+  <input type="password" id="cfgChave" autocomplete="off" placeholder="Peça ao administrador">
   <label class="chk"><input type="checkbox" id="cfgLeitor"> Uso leitor de código (não abrir o teclado)</label>
   <label class="chk"><input type="checkbox" id="cfgAuto"> Buscar a rota sozinho quando parar de digitar</label>
   <details><summary>Histórico (<span id="nHist">0</span>)</summary><div id="hist"></div></details>
@@ -309,7 +311,7 @@ const encaixe=(x,rota,la,lo)=>({rota,c:!!x.cep,ps:x.ps,A:par(x.a,'a'),B:par(x.b,
 // =====================================================================
 // Armazenamento: IndexedDB (com reserva em localStorage)
 // =====================================================================
-const APP_V='v37', LS='roteirizador_', VER=2, VC='roteirizador-v22', LIB='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+const APP_V='v38', LS='roteirizador_', VER=2, VC='roteirizador-v22', LIB='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 const $=id=>document.getElementById(id), mem={}; let dbp=null, avisou=false;
 const abrirDB=()=>dbp||(dbp=new Promise((ok,no)=>{try{const r=indexedDB.open('roteirizador',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);}catch(e){no(e);}}));
 const idbOp=(modo,fn)=>abrirDB().then(d=>new Promise((ok,no)=>{const t=d.transaction('kv',modo),q=fn(t.objectStore('kv'));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error);}));
@@ -346,8 +348,7 @@ async function impBuffer(buf,nome){
 const impRotas=async f=>impBuffer(await f.arrayBuffer(),f.name);
 
 // ---------- Planilha online (link fixo): baixa sozinha, sem escolher arquivo ----------
-const LINK_PADRAO='https://script.google.com/macros/s/AKfycbwS9K-N3sjr4B4btfbRbZg-LNgLKHwdZprXxj0bIRwI82oLCWyZlqc88_ygEBD2nAS_/exec';   // link do script da pasta do Drive: vale para todos os aparelhos (config.json pode trocar)
-let urlRemota=LINK_PADRAO, sincAndando=false, sincTent=0;
+let urlRemota='', sincAndando=false, sincTent=0;
 const confSubst=()=>!(dia&&dia.np&&(dia.log.length||Object.keys(dia.naf).length))||confirm('Já há rotas carregadas e NA encaixados hoje. Atualizar substitui as rotas e pode mudar as posições sugeridas. Continuar?');
 const urlAtiva=()=>String(urlRemota||'').trim();
 async function lerConfigRemota(){ try{const r=await fetch('config.json?_t='+Date.now(),{cache:'no-store'}); if(r.ok){const j=await r.json(); if(j&&j.planilhaUrl) urlRemota=String(j.planilhaUrl).trim();}}catch(e){} }
@@ -358,7 +359,7 @@ async function sincronizar(manual){
   try{
     chk();
     if(/docs\.google\.com\/spreadsheets/i.test(url)) throw new Error('o Google não deixa o navegador ler Planilhas direto. Use o link do script da pasta (pasta-drive.gs).');
-    const ds=/script\.google(usercontent)?\.com\/macros\//i.test(url)?'data='+dataISO()+'&':'';   // o script da pasta escolhe o arquivo cujo nome tem a data de hoje
+    const ds=/script\.google(usercontent)?\.com\/macros\//i.test(url)?'data='+dataISO()+'&k='+encodeURIComponent(cfg.chave||'')+'&':'';   // o script da pasta escolhe o arquivo cujo nome tem a data de hoje
     let r, j=null, buf=null; const ctl=new AbortController(), tm=setTimeout(()=>ctl.abort(),25000);
     try{ r=await fetch(url+(url.includes('?')?'&':'?')+ds+'_t='+Date.now(),{cache:'no-store',redirect:'follow',signal:ctl.signal});
       if(r.ok){ if((r.headers.get('content-type')||'').includes('json')) j=await r.json(); else buf=await r.arrayBuffer(); } }
@@ -385,7 +386,7 @@ async function infoPasta(){
   const url=urlAtiva(), el=$('stPasta'); if(!url||!/script\.google(usercontent)?\.com\/macros\//i.test(url)){ el.className='pf'; el.innerText=''; return; }
   if(sincAndando||Date.now()-infoT<30000) return; infoT=Date.now();
   const ctl=new AbortController(), tm=setTimeout(()=>ctl.abort(),15000);
-  try{ const r=await fetch(url+(url.includes('?')?'&':'?')+'info=1&data='+dataISO()+'&_t='+Date.now(),{cache:'no-store',redirect:'follow',signal:ctl.signal});
+  try{ const r=await fetch(url+(url.includes('?')?'&':'?')+'info=1&data='+dataISO()+'&k='+encodeURIComponent(cfg.chave||'')+'&_t='+Date.now(),{cache:'no-store',redirect:'follow',signal:ctl.signal});
     const j=await r.json(); if(j.erro){ pastaInfo=null; marcaNovo(); el.className='pf warn'; el.innerText='Pasta: '+j.erro; return; }
     pastaInfo=j; marcaNovo(); el.className='pf '+(j.ehHoje?'ok':'warn');
     el.innerHTML=j.ehHoje?'✓ Na pasta: arquivo de hoje ('+fmtBR(j.data)+')':'⚠ Na pasta só há arquivo de outro dia ('+fmtBR(j.data)+'). O de hoje ainda não chegou.';
@@ -1020,7 +1021,7 @@ function render(){
   $('nHist').innerText=dia.log.length; $('bLimp').hidden=!dia.np; $('dtDia').innerText=dataExt();
   $('hist').innerHTML=dia.log.slice(0,100).map(l=>`<div class="h"><span>${hhmm(l.t)} ${esc(l.c)}</span><b>${esc(l.r)}${l.na?' · NA':''}</b></div>`).join('');
   listaIBGE();
-  $('cfgLeitor').checked=!!cfg.leitor; $('cfgAuto').checked=cfg.auto!==false; renderResumo();
+  $('cfgChave').value=cfg.chave||''; $('cfgLeitor').checked=!!cfg.leitor; $('cfgAuto').checked=cfg.auto!==false; renderResumo();
 }
 function renderResumo(){
   const por={}, nas=Object.entries(dia.naf), st=statsNA(), q=contaRotas();
@@ -1111,6 +1112,7 @@ function ligar(){
   $('bBusca').onclick=buscarManual; $('bOk').onclick=()=>confirmar(); $('bUndo').onclick=()=>atual&&desfazer(atual.c);
   $('bSync').onclick=()=>{ if(confSubst()) sincronizar(true); }; mapaLigar();
   $('bExp').onclick=exportar; $('bLimp').onclick=limparPlan; $('bZer').onclick=zerar;
+  $('cfgChave').onchange=e=>{cfg.chave=e.target.value.trim();cfgSalvar();infoT=0;infoPasta();};
   $('cfgLeitor').onchange=e=>{cfg.leitor=e.target.checked;cfgSalvar();aplicarTeclado();};
   $('cfgAuto').onchange=e=>{cfg.auto=e.target.checked;cfgSalvar();};
   $('alts').onclick=e=>{const b=e.target.closest('button[data-r]'); if(b) escolher(b.dataset.r);};
