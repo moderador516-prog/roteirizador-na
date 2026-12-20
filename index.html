@@ -158,7 +158,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}summar
   <input type="file" id="ibgeArq" accept=".csv" multiple hidden>
   <div id="ibgeInfo"></div>
   <label>Código de acesso da planilha online</label>
-  <input type="password" id="cfgChave" autocomplete="off" placeholder="Peça ao administrador">
+  <div class="row"><input type="password" id="cfgChave" autocomplete="off" placeholder="Peça ao administrador"><button id="bChave">Salvar</button></div><div class="st" id="stChave"></div>
   <label class="chk"><input type="checkbox" id="cfgLeitor"> Uso leitor de código (não abrir o teclado)</label>
   <label class="chk"><input type="checkbox" id="cfgAuto"> Buscar a rota sozinho quando parar de digitar</label>
   <details><summary>Histórico (<span id="nHist">0</span>)</summary><div id="hist"></div></details>
@@ -1112,7 +1112,8 @@ function ligar(){
   $('bBusca').onclick=buscarManual; $('bOk').onclick=()=>confirmar(); $('bUndo').onclick=()=>atual&&desfazer(atual.c);
   $('bSync').onclick=()=>{ if(confSubst()) sincronizar(true); }; mapaLigar();
   $('bExp').onclick=exportar; $('bLimp').onclick=limparPlan; $('bZer').onclick=zerar;
-  $('cfgChave').onchange=e=>{cfg.chave=e.target.value.trim();cfgSalvar();infoT=0;infoPasta();};
+  const salvaChave=()=>{cfg.chave=$('cfgChave').value.trim();cfgSalvar();infoT=0;infoPasta();$('stChave').innerText=cfg.chave?'Código salvo neste aparelho.':'Código removido.';};
+  $('bChave').onclick=salvaChave; $('cfgChave').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();salvaChave();}};
   $('cfgLeitor').onchange=e=>{cfg.leitor=e.target.checked;cfgSalvar();aplicarTeclado();};
   $('cfgAuto').onchange=e=>{cfg.auto=e.target.checked;cfgSalvar();};
   $('alts').onclick=e=>{const b=e.target.closest('button[data-r]'); if(b) escolher(b.dataset.r);};
