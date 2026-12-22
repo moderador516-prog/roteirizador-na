@@ -1,10 +1,9 @@
 // Integração com o app da Fila (mesmo projeto Firebase).
 // Envia automaticamente os NA encaixados para a Fila. O endereço da Fila vem de config.json (filaUrl).
 (()=>{
-// ativação do aparelho: abrir uma vez o link .../#k=CÓDIGO
-const h=/[#&]k=([^&]+)/.exec(location.hash);
-if(h){try{localStorage.setItem('filaChave',decodeURIComponent(h[1]))}catch(e){}history.replaceState(history.state,'',location.pathname+location.search)}
-const chave=()=>{try{return localStorage.getItem('filaChave')||''}catch(e){return''}};
+// usa o mesmo código de acesso salvo em Configurações (o da planilha)
+const chave=()=>(cfg&&cfg.chave)||'';
+let chUsada='';
 const norm=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const rcod=c=>{const m=String(c).trim().toUpperCase().match(/^(CX|MX)\s*-?\s*0*(\d+)$/);return m?m[1]+m[2]:String(c).trim().toUpperCase()};
 const diaDe=ms=>new Date(ms).toLocaleDateString('sv-SE');
@@ -31,14 +30,14 @@ async function ligar(){
 let pronto=false,vez=0;
 const aviso=t=>{msg=t;put(bar,t);bar.hidden=false};
 async function assinar(){
-  const v=++vez;subs.forEach(f=>f());subs=[];AV=null;pronto=false;msg='';bar.hidden=true;
+  const v=++vez;chUsada=chave();subs.forEach(f=>f());subs=[];AV=null;pronto=false;msg='';bar.hidden=true;
   const u=auth.currentUser,anon=!u||u.isAnonymous;
   if(anon){   // sem login: usa sessão anônima + código de ativação
-    if(!chave())return aviso('NAs não estão sendo enviadas: abra o link de ativação neste aparelho.');
+    if(!chave())return aviso('NAs não estão sendo enviadas: salve o código de acesso em Configurações.');
     try{
       if(!u){await auth.signInAnonymously();return}   // volta aqui pelo onAuthStateChanged
       await db.collection('rotAcesso').doc(u.uid).set({chave:chave()});
-    }catch(e){return aviso(e.code==='permission-denied'?'Código de ativação recusado. Peça o link atual.':'Sem conexão com a Fila. Reabra o app quando houver internet.')}
+    }catch(e){return aviso(e.code==='permission-denied'?'A Fila recusou o código de acesso. Confira em Configurações.':'Sem conexão com a Fila. Reabra o app quando houver internet.')}
     if(v!==vez)return;
   }
   pronto=true;
@@ -69,6 +68,7 @@ function enviar(){
 }
 
 setInterval(()=>{
+  if(vez&&(!auth.currentUser||auth.currentUser.isAnonymous)&&chave()!==chUsada)return assinar();   // código salvo ou trocado
   if(!pronto)return;
   if(dSub!==diaDe(Date.now()))return assinar();
   enviar();
