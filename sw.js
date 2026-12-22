@@ -1,9 +1,9 @@
 // Service worker do Roteirizador: deixa o app abrir sem internet.
 // Arquivos do próprio app: rede primeiro (pega atualização), cache como reserva.
 // Biblioteca de planilhas (CDN): cache primeiro.
-const VC='roteirizador-v22', LIB='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+const VC='roteirizador-v27', LIB='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 self.addEventListener('install',e=>{
-  e.waitUntil(caches.open(VC).then(c=>Promise.allSettled([c.add('./'),c.add('manifest.webmanifest'),c.add(LIB)])).then(()=>self.skipWaiting()));
+  e.waitUntil(caches.open(VC).then(c=>Promise.allSettled([c.add('./'),c.add('manifest.webmanifest'),c.add(LIB),c.add('fila.js')])).then(()=>self.skipWaiting()));
 });
 self.addEventListener('activate',e=>{
   e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==VC).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));

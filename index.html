@@ -589,7 +589,10 @@ async function rotear(c,la,lo,cp,addr){
   bip(nivel==='alta'?660:330); pintar();
   if(modo==='gps') viasChecar(atual);
 }
-function novoId(){let n=0; for(const k of Object.keys(dia.naf)){const m=/^NA-(\d+)$/.exec(k); if(m) n=Math.max(n,+m[1]);} return 'NA-'+String(n+1).padStart(3,'0');}
+// identifica o aparelho, para dois celulares não gerarem o mesmo código de NA
+let apId='';
+function aparelho(){ if(!apId){ try{apId=localStorage.getItem('rot_aparelho')||'';}catch(e){} if(!apId){ apId=Math.random().toString(36).slice(2,6).toUpperCase(); try{localStorage.setItem('rot_aparelho',apId);}catch(e){} } } return apId; }
+function novoId(){let n=0; for(const k of Object.keys(dia.naf)){const m=/^NA-(\d+)(-[A-Z0-9]+)?$/.exec(k); if(m) n=Math.max(n,+m[1]);} return 'NA-'+String(n+1).padStart(3,'0')+'-'+aparelho();}
 const TETO_MS=300000;   // um pacote não conta mais que 5 min (evita distorcer a média se alguém parar no meio)
 function confirmar(viaMapa){
   if(!atual||atual.ok||!dia.rotas[atual.sel]) return;
@@ -1040,7 +1043,7 @@ function renderResumo(){
       (x.la!=null?`<button class="lk" data-m="${esc(x.c)}">mapa</button> · `:'')+`<button class="lk" data-u="${esc(x.c)}">desfazer</button></span></div>`).join('')+`</div>`;
   }).join('');
 }
-const rotulo=x=>(/^NA-\d+$/.test(x.c)&&x.ad)?curto(x.ad):x.c;
+const rotulo=x=>(/^NA-\d+(-[A-Z0-9]+)?$/.test(x.c)&&x.ad)?curto(x.ad):x.c;
 let abaAtual='op';
 function aba(a){
   abaAtual=a;
@@ -1140,5 +1143,6 @@ async function boot(){
 }
 window.addEventListener('load',boot);
 </script>
+<script src="fila.js"></script>
 </body>
 </html>
